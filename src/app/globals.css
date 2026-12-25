@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1efe9;
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
+  --border-subtle: #e5e2d9;
+  --accent-saffron: #c25e0b;
+  --accent-saffron-soft: #fff4e8;
+  --safe-emerald: #047857;
+  --safe-emerald-soft: #ecfdf5;
+  --warn-amber: #b45309;
+  --warn-amber-soft: #fffbeb;
+  --block-crimson: #be123c;
+  --block-crimson-soft: #fff1f2;
+  --indigo-soft: #eef2ff;
+  --indigo-ink: #4338ca;
+  --font-scale: 1;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-jakarta), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.adaptive-root {
+  font-size: calc(1rem * var(--font-scale, 1));
+  transition: font-size 450ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes slide-up-fade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-diff-toast {
+  animation: slide-up-fade 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.8s ease-in-out infinite;
+}

@@ -1,0 +1,73 @@
+# KalNahi — Architectural Decision Records (ADRs)
+
+Every significant product or technical decision is recorded here with rationale, alternatives considered, trade-offs, and reversibility.
+
+---
+
+## ADR-001: Adaptive Policy Engine Instead of Manual Mode Switching
+- **Status:** Accepted (User Confirmed Direction)
+- **Decision:** Do **not** build a manual `Express Mode` vs `Care Mode` toggle. Use a single unified engine with a **Contextual Feedback Policy Engine** (lightweight EMA/bandit weights persisted per `(session_id, task_category)`) that adapts UI density, font scale, language, spoken readback, step granularity, negotiation tone, and `Prism` safety thresholds automatically from task stakes + implicit/explicit user signals.
+- **Why:** Users have *intersecting* tasks and changing needs (e.g., a 30-year-old navigating an unfamiliar hospital insurance notice needs clearer step-by-step support just like a senior). Manual modes add friction and miss real-world nuance.
+- **Alternatives Considered:** (a) Manual Express/Care toggle (rejected by user); (b) Offline RLHF / fine-tuning model weights (infeasible in 4.5 days with 1,000 starter credits and zero training dataset).
+- **Trade-Offs:** Less flashy than claiming "deep RL", far more honest, explainable, deterministic, and genuinely working on turn 2.
+- **Reversible?** Yes — policy engine sits in `src/domain/policyEngine.ts` and can later swap in a learned contextual bandit model with zero API changes.
+
+---
+
+## ADR-002: Browser Turn-Based Audio Behind `CallChannelAdapter` (No PSTN in V1)
+- **Status:** Accepted (User Confirmed)
+- **Decision:** Execute live multilingual voice calls inside the browser (`MediaRecorder` → `Saaras` → `Prism` → `Sarvam 105B` → `Bulbul`) with both **AI Support Rep Simulator** and **Human Mic** modes, isolated behind `CallChannelAdapter`.
+- **Why:** Real `+91` PSTN dialing requires paid Exotel/Plivo/Twilio accounts, multi-day Indian KYC, and TRAI compliance — unacceptable risk in a 4.5-day sprint.
+- **Alternatives Considered:** Raw WebRTC (STUN/TURN NAT failures behind college/office Wi-Fi); PSTN dialing (KYC blocker & cost).
+- **Trade-Offs:** Turn-based cadence instead of full-duplex telephony interruption, in exchange for 100% browser reliability and ₹0 cost.
+- **Reversible?** Yes — `CallChannelAdapter` makes PSTN / Sarvam `Voice Agents` telephony a plug-in upgrade for post-hackathon V2.
+
+---
+
+## ADR-003: Single Full-Stack Next.js (TypeScript) Monolith
+- **Status:** Accepted (Proposed for User Final Approval)
+- **Decision:** Use one Next.js (App Router, TypeScript) repository for UI, REST API routes, domain logic, and Sarvam adapters.
+- **Why:** Solo developer, 4.5 days, HTTP-only AI integrations. Eliminates CORS, duplicate schemas, dual deploys, and free-tier Python cold starts.
+- **Alternatives Considered:** Next.js + FastAPI (Python) split architecture.
+- **Trade-Offs:** Gives up official `sarvamai` Python SDK (uses clean typed REST `fetch` clients instead); gains ~2x shipping velocity and rock-solid Vercel hosting.
+- **Reversible?** Yes — domain logic and Sarvam adapters are isolated TypeScript modules.
+
+---
+
+## ADR-004: Drizzle ORM + SQLite (Local) / Turso LibSQL (Prod)
+- **Status:** Accepted (Proposed for User Final Approval)
+- **Decision:** Store relational state via Drizzle ORM targeting a local SQLite file in development and Turso cloud LibSQL in production.
+- **Why:** Zero-Docker offline dev + zero cold-start serverless prod + ₹0 free tier + strict relational integrity across tasks, links, call turns, firewall audits, and policy weights.
+- **Alternatives Considered:** Supabase Postgres (extra setup friction for offline local dev); MongoDB (poor fit for relational task graphs & audit joins); browser `localStorage` only (fails cross-request server-side session security & auditability).
+- **Trade-Offs:** Slightly smaller built-in ecosystem than Supabase (no bundled auth/storage); cleaner portability and faster local onboarding.
+- **Reversible?** Yes — Drizzle supports migrating to PostgreSQL with minimal repository changes.
+
+---
+
+## ADR-005: No Mandatory Login Wall (HMAC-Signed Anonymous Session Cookie)
+- **Status:** Accepted (Aligned with Hackathon Guidelines)
+- **Decision:** Open straight into a functional Guest Workspace with 3 preloaded realistic scenarios, scoped by an HttpOnly, SameSite=Lax, HMAC-signed anonymous `kalnahi_session` cookie. Keep nullable `user_id` column on `SESSIONS`.
+- **Why:** Hackathon guidelines require judges to test the live app doing its main job without requiring auth. Signed cookies prevent cross-session IDOR without adding login friction.
+- **Alternatives Considered:** Clerk/NextAuth mandatory login (kills judge engagement); trusting client-supplied `session_id` (insecure IDOR).
+- **Trade-Offs:** Sessions stay tied to one browser until OAuth is added in P2.
+- **Reversible?** Yes — swap `GuestAuthAdapter` for real OAuth post-MVP.
+
+---
+
+## ADR-006: Zero Raw File Persistence (Metadata-Only Document Storage)
+- **Status:** Accepted (Proposed for User Final Approval)
+- **Decision:** Stream uploaded bills/notices/audio straight to `Document AI` / `Saaras` in memory; persist **only** sanitized metadata, structured extracted JSON, and redacted summaries in the DB.
+- **Why:** Minimizes privacy liability when users test real bills/invoices, eliminates S3/R2 setup cost and orphan file cleanup in V1.
+- **Alternatives Considered:** S3 / Cloudflare R2 / Supabase Storage buckets.
+- **Trade-Offs:** Users can't re-download original uploaded PDFs in V1.
+- **Reversible?** Yes — abstracted behind `StorageAdapter` for opt-in encrypted vaults in P2.
+
+---
+
+## ADR-007: `MOCK_MODE=true` Twin Adapter Boundary
+- **Status:** Accepted (Mandatory)
+- **Decision:** Isolate all 5 Sarvam integrations behind typed interfaces in `src/services/sarvam/types.ts`, switching between deterministic mock fixtures and live HTTPS clients via one environment flag (`MOCK_MODE`).
+- **Why:** Sarvam dashboard currently shows `0.00 Credits left`; keeps development, testing, and open-source reviewer onboarding 100% unblocked without risking broken UI or leaked keys.
+- **Alternatives Considered:** Hardcoding mock `if` branches in routes/UI (rejected — messy and bug-prone).
+- **Trade-Offs:** Requires keeping mock response shapes strictly synced with live API schemas (enforced by shared Zod validation).
+- **Reversible?** Permanent architectural standard.
