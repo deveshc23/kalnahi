@@ -25,7 +25,7 @@ html,
 body {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
-  font-family: var(--font-jakarta), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 

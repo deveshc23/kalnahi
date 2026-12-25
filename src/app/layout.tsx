@@ -1,30 +1,23 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Noto_Sans_Devanagari } from "next/font/google";
 import "./globals.css";
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-jakarta",
-  display: "swap",
-});
-
-const devanagari = Noto_Sans_Devanagari({
-  subsets: ["devanagari"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-devanagari",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "KalNahi — Not Tomorrow | Get Pending Work Done Safely",
+  title: "KalNahi — Not Tomorrow | Finish Pending Work Safely",
   description:
-    "Upload a bill, speak in Hinglish, or type what's stuck. KalNahi decodes paperwork, drafts replies, guards live calls against OTP traps, and remembers every step.",
+    "Upload a bill, speak in Hinglish or 10 Indian languages, or type what's stuck. KalNahi decodes paperwork, dispatches replies, guards live calls against OTP traps, and adapts automatically.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${devanagari.variable}`}>
+    <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] antialiased">
         {children}
       </body>
