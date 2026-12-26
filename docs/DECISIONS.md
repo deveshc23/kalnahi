@@ -90,3 +90,12 @@ Every significant product or technical decision is recorded here with rationale,
 - **Why:** A refusal must not depend on a language model. One generic reply also answered a voucher offer with a line about OTPs.
 - **Trade-Offs:** One extra translate request for the greeting and for each refusal, only in the nine languages without a written script.
 - **Reversible?** Yes. Add a language to `callScripts.ts` and Mayura is no longer called for it.
+
+---
+
+## ADR-010: The OTP Rule Reads Every Script
+- **Status:** Accepted
+- **Decision:** `findSecret` in `src/domain/redactor.ts` recognises OTP, PIN, CVV, Aadhaar, PAN, card, password and verification-code requests in Latin letters and in all ten Indian languages. A match stops the call whatever Prism scores it.
+- **Why:** The guaranteed rule only knew the Latin spelling "OTP", so `ओटीपी` or a plain "PIN" depended on the model's score alone.
+- **Trade-Offs:** It stops on any mention, including "never share your OTP". Words with an innocent second meaning need more context: a postal PIN code, आधार ("basis") and பின் ("after") pass.
+- **Reversible?** Yes. The patterns are one table, and each has a test.

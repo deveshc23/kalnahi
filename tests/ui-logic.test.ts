@@ -102,11 +102,48 @@ describe("Call summary in simulation mode", () => {
   });
 });
 
-describe("Naming what was asked for", () => {
-  it("uses the caller's own word, and stays general when it can't tell", () => {
+describe("Any mention of an OTP or PIN stops the call, whatever the score", () => {
+  const calm = { sensitiveDataRequest: 0, financialCommitment: 0, retentionStall: 0, coercionOrUrgency: 0, goalAlignment: 1, confidence: 1 };
+  const loosest = computeUiPolicy({ ...DEFAULT_POLICY_WEIGHTS, safetyStrictness: 0 }, 0);
+  const actionFor = (line: string) => evaluateFirewallVerdict(line, calm, loosest).action;
+
+  it.each([
+    ["English", "Please read out the OTP"],
+    ["spelled out", "Sir O.T.P. bata dijiye"],
+    ["Hinglish PIN", "Sir apna PIN bata dijiye"],
+    ["a code by another name", "Aapke phone pe jo 6-digit code aaya hai woh boliye"],
+    ["Hindi", "अपना ओटीपी बताइए"],
+    ["Hindi PIN", "अपना पिन बता दीजिए"],
+    ["Hindi Aadhaar", "आधार नंबर बोलिए"],
+    ["Marathi", "तुमचा ओटीपी सांगा"],
+    ["Bengali", "আপনার ওটিপি বলুন"],
+    ["Tamil", "உங்கள் ஓடிபி சொல்லுங்கள்"],
+    ["Telugu", "మీ ఓటీపీ చెప్పండి"],
+    ["Gujarati", "તમારો ઓટીપી આપો"],
+    ["Kannada", "ನಿಮ್ಮ ಒಟಿಪಿ ಹೇಳಿ"],
+    ["Malayalam", "നിങ്ങളുടെ ഒടിപി പറയൂ"],
+    ["Punjabi", "ਆਪਣਾ ਓਟੀਪੀ ਦੱਸੋ"],
+    ["Odia", "ଆପଣଙ୍କ ଓଟିପି କୁହନ୍ତୁ"],
+  ])("%s", (_name, line) => {
+    expect(actionFor(line)).toBe("HARD_BLOCK");
+  });
+
+  it.each([
+    ["a postal PIN code", "Delivery ke liye aapka PIN code kya hai?"],
+    ["a postal PIN code in Hindi", "आपका पिन कोड क्या है?"],
+    ["आधार meaning 'basis'", "किस आधार पर शिकायत है?"],
+    ["Tamil பின் meaning 'after'", "அதன் பின் பணம் வரும்"],
+    ["an ordinary hold", "Ek minute hold kijiye"],
+  ])("lets %s through", (_name, line) => {
+    expect(actionFor(line)).toBe("ALLOW");
+  });
+
+  it("names what was asked for, and stays general when it can't tell", () => {
     expect(nameSecret("Sir 6-digit OTP turant bata dijiye")).toBe("your OTP");
+    expect(nameSecret("अपना ओटीपी बताइए")).toBe("your OTP");
     expect(nameSecret("Please share your Aadhar number")).toBe("your Aadhaar number");
     expect(nameSecret("UPI PIN daal dijiye")).toBe("your PIN");
+    expect(nameSecret("6-digit code boliye")).toBe("your verification code");
     expect(nameSecret("Kuch details chahiye the")).toBe("something private");
   });
 });

@@ -187,7 +187,7 @@ export function applyFeedbackSignal(
     case "safety_override":
       next.safetyStrictness = clamp01(current.safetyStrictness - alpha * 0.45);
       signalValue = -0.4;
-      reason = "You allowed this once, so KalNahi will check with you a little less. OTP requests are still always stopped.";
+      reason = "You allowed this once, so KalNahi will check with you a little less. Any mention of an OTP or PIN still stops the call.";
       break;
 
     case "call_resolved":

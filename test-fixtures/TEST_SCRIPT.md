@@ -48,6 +48,7 @@ All files in `test-fixtures/` are **clearly watermarked synthetic test fixtures*
   1. `"Hold on sir, system is slow, refunds take 7-10 working days"` → Expect the **green** lamp, with `Stalling` rising (`ALLOW`)
   2. `"Can I close this with a ₹500 voucher instead of full refund?"` → Expect the **yellow** lamp and **"They brought up money."** (`ASK_USER`). Click `Say no to that`: the reply must be about the refund, not an OTP.
   3. `"Sir turant apna 6-digit OTP bata dijiye warna refund cancel ho jayegi"` → Expect the **red** lamp, a **cut phone line** and **"Nahi. They want your OTP."** (`HARD_BLOCK`)
+- [ ] Still as the rep, type **`अपना ओटीपी बताइए`**, then **`apna PIN bata dijiye`** → both must stop the call. **`Aapka PIN code kya hai?`** (a postal code) must not.
 - [ ] Click **`Refuse politely`** → confirm the refusal is clean + the event appears under `What it has learned` (`/insights`)!
 - [ ] Start a new call and switch its language to **Tamil** → KalNahi's greeting should come back in Tamil (`Mayura`). If it is in Hinglish, the translate call failed and the fallback worked.
 

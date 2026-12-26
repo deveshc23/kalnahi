@@ -1,5 +1,6 @@
 import type { FirewallAction, FirewallRiskCategory } from "./firewall";
 import type { FeedbackSignalType, PolicyWeights, TaskCategory } from "./policyEngine";
+import { findSecret, type Secret } from "./redactor";
 
 /** Every internal code that reaches the screen, in the words the interface uses for it. */
 
@@ -63,19 +64,21 @@ export const PREFERENCES: ReadonlyArray<{ key: PreferenceKey; label: string; low
   { key: "assertivenessPref", label: "Tone on calls", low: "Gentle", high: "Firm" },
 ];
 
-const SECRETS: ReadonlyArray<[RegExp, string]> = [
-  [/\b(otp|one[\s-]?time[\s-]?password)\b/i, "your OTP"],
-  [/\bcvv\b/i, "your CVV"],
-  [/\baadhaa?r\b/i, "your Aadhaar number"],
-  [/\bpan\s*(card|number)\b/i, "your PAN"],
-  [/\bpin\b/i, "your PIN"],
-  [/\bcard\s*number\b/i, "your card number"],
-  [/\bpass(word|code)\b/i, "your password"],
-];
+const SECRET_NAMES: Record<Secret, string> = {
+  otp: "your OTP",
+  pin: "your PIN",
+  cvv: "your CVV",
+  aadhaar: "your Aadhaar number",
+  pan: "your PAN",
+  card: "your card number",
+  password: "your password",
+  code: "your verification code",
+};
 
-/** What the other side asked for, by name when it can be told from their words. */
+/** What the other side asked for, by name when their words give it away. */
 export function nameSecret(utterance: string): string {
-  return SECRETS.find(([pattern]) => pattern.test(utterance))?.[1] ?? "something private";
+  const found = findSecret(utterance);
+  return found ? SECRET_NAMES[found.secret] : "something private";
 }
 
 export function percent(value: number): string {
