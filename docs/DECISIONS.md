@@ -119,3 +119,12 @@ Every significant product or technical decision is recorded here with rationale,
 - **Alternatives Considered:** Uploading straight to file storage. That would keep people's bills on a server, which ADR-006 rules out.
 - **Trade-Offs:** Very small print on a large poster could get lost. An A4 page keeps about 200 dots per inch, which is enough to read a bill.
 - **Reversible?** Yes. Both limits are constants.
+
+---
+
+## ADR-013: Calls Are Practice, and Everything Saved From One Says So
+- **Status:** Accepted
+- **Decision:** KalNahi doesn't phone anyone yet: an AI plays the company, or the person does. The call page says so the whole time. The saved result starts with a fixed line such as "Practice call, so Swiggy hasn't heard this", written by hand in Hindi, English and Hinglish and translated by Mayura for the rest. A practice call ticks no step, and the spoken recap stays about the real task.
+- **Why:** The AI makes up ticket numbers and dates. Saved without a label, they told people to wait three days for a refund that nobody had asked Swiggy for.
+- **Trade-Offs:** "Call Swiggy support" used to be ticked after a call. Now the person ticks it once they've made the real one.
+- **Reversible?** Yes. Once KalNahi can phone a company, a real call can tick the step and keep its ticket number.

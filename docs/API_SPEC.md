@@ -108,7 +108,8 @@ Body: `{ decision: "BLOCK_AND_DEFLECT" | "APPROVE_ONCE" | "TAKE_OVER" }`.
 Logs user decision, emits `safety_confirmed` or `safety_override` adaptation signal, and if `BLOCK_AND_DEFLECT`, generates a polite firm Hinglish deflection (*"Main OTP ya card number share nahi kar sakta, kripya ticket ID bhej dijiye"*).
 
 ### `POST /api/calls/[id]/end`
-Marks call ended, summarizes outcome + reference number via `Sarvam 105B`, updates `memory_cards` + `task_steps`, emits `call_resolved` signal.
+Marks the call ended, summarizes it via `Sarvam 105B`, updates `memory_cards`, emits `call_resolved` signal. Every call is practice: `outcomeSummary` starts with a line that says so, in the language of the call, and no step is ticked.
+- **Response `200`:** `{ ok, outcomeSummary, nextAction }`. `nextAction` is the task's next open step.
 
 ---
 

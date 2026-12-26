@@ -71,7 +71,7 @@ export function TaskCard({ task, steps, memory, vendorNote, density, onSilent }:
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
           <Link href={`/tasks/${task.id}/call`} className={button(callFirst ? "primary" : "quiet", "md", callFirst ? "" : "order-2")}>
             <PhoneCall className="size-5" aria-hidden="true" />
-            Start call
+            Practise the call
           </Link>
           <Link href={`/tasks/${task.id}`} className={button(callFirst ? "quiet" : "primary")}>
             Open

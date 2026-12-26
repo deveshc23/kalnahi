@@ -54,6 +54,7 @@ flowchart TD
 
 - **Closed-Loop Contextual Adaptation (No Manual Mode Toggles):** Press **`Explain simpler`** and the page changes to one step at a time in larger text, shows what changed (`Layout`, `Text size`, `Voice speed`), and `Bulbul` reads it again more slowly.
 - **A Call Screen You Can Read at a Glance:** Green means safe, yellow means KalNahi is asking you, and red means the phone line is **cut** until you decide. Every score is shown with the limit it is measured against.
+- **Practice Never Passes for Real:** An AI plays the company, and the call page says so the whole time. The saved result starts with "Practice call, so Swiggy hasn't heard this", and no step is ticked until you've made the real call.
 - **The OTP Rule Reads Every Script:** `OTP`, `ओटीपी`, `ஓடிபி` or a plain "PIN" always stops the call, whatever the model scores it. A postal PIN code does not.
 - **Two Languages on One Call:** Under each name on the phone line is the language that side speaks. Pick a different one for the other side, and `Mayura` translates both ways, with the original and the translation together in the transcript.
 - **A Second Opinion on Any Bill:** One press asks a different model, through `Token Factory`, to check the same facts on its own.
@@ -79,7 +80,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Three sample tasks load by themselves. On the Swiggy refund, press **Start call**, then **Hear what Swiggy says** three times: a safe line, a ₹500 voucher it asks you about, and an OTP request that cuts the line.
+Three sample tasks load by themselves. On the Swiggy refund, press **Practise the call**, then **Hear what Swiggy says** three times: a safe line, a ₹500 voucher it asks you about, and an OTP request that cuts the line.
 
 > **Already have a `.env` with a live key or a remote database?** `npm run dev` will use it. To stay offline and spend no credits, run:
 > ```bash

@@ -4,11 +4,14 @@ import path from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as endCall } from "@/app/api/calls/[id]/end/route";
+import { POST as takeTurn } from "@/app/api/calls/[id]/turn/route";
 import { POST as startCall } from "@/app/api/calls/route";
 import { POST as intake } from "@/app/api/intake/route";
 import { POST as loadSamples } from "@/app/api/session/seed/route";
+import { PATCH as tickStep } from "@/app/api/tasks/[id]/steps/[stepId]/route";
 import { getDb } from "@/db";
-import { drafts, memoryCards, tasks, taskSteps } from "@/db/schema";
+import { callSessions, drafts, memoryCards, tasks, taskSteps } from "@/db/schema";
+import type { SupportedLanguage } from "@/domain/languages";
 import { AppError } from "@/lib/errors";
 import { SESSION_COOKIE_NAME } from "@/lib/session";
 import { getSarvamAdapters } from "@/services/sarvam";
@@ -38,6 +41,7 @@ const json = (method: string, body?: unknown) =>
 
 /** A first visit: a new session with the three sample tasks. Returns the refund task. */
 async function visit() {
+  cookie = undefined;
   const res = await loadSamples();
   cookie = decodeURIComponent(res.headers.get("set-cookie")!.split(";")[0]!.split("=")[1]!);
   const sessionId = cookie.split(".")[0]!;
@@ -49,15 +53,54 @@ const params = <T,>(value: T) => ({ params: Promise.resolve(value) });
 const stepsOf = (taskId: string) => getDb().select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.stepOrder));
 const memoryOf = async (taskId: string) => (await getDb().select().from(memoryCards).where(eq(memoryCards.taskId, taskId)))[0]!;
 
-describe("Ending a call", () => {
-  it("takes the next step from the plan, since a model would invent one", async () => {
+describe("Saving a practice call", () => {
+  /** The whole call: KalNahi's greeting, one line from the AI that plays Swiggy, and the end. */
+  async function practise(language: SupportedLanguage) {
     const { task } = await visit();
-    const { callId } = (await (await startCall(json("POST", { taskId: task.id, language: "en" }))).json()) as { callId: string };
+    const recap = (await memoryOf(task.id)).spokenScript;
+    const steps = await stepsOf(task.id);
+    const { callId } = (await (await startCall(json("POST", { taskId: task.id, language }))).json()) as { callId: string };
+    const turn = await takeTurn(json("POST", { repText: "I have made ticket SW-44712 for you." }), params({ id: callId }));
+    expect(turn.status).toBe(200);
     const res = await endCall(json("POST"), params({ id: callId }));
     expect(res.status).toBe(200);
-    const next = (await stepsOf(task.id)).find((s) => s.isCompleted === 0)!.title;
-    expect(await res.json()).toMatchObject({ nextAction: next });
+    return { task, callId, recap, steps, saved: (await res.json()) as { outcomeSummary: string; nextAction: string } };
+  }
+
+  it("says first that it was practice, wherever it is saved", async () => {
+    const { task, callId, saved } = await practise("en");
+    expect(saved.outcomeSummary).toMatch(/^Practice call, so Swiggy hasn't heard this\. .*SW-44712/);
+    const [call] = await getDb().select().from(callSessions).where(eq(callSessions.id, callId));
+    expect(call?.outcomeSummary).toBe(saved.outcomeSummary);
+    expect((await memoryOf(task.id)).lastSummary).toBe(saved.outcomeSummary);
+  });
+
+  it("says it in the person's language", async () => {
+    expect((await practise("hi")).saved.outcomeSummary).toMatch(/^यह प्रैक्टिस कॉल थी। Swiggy /);
+    expect((await practise("hinglish")).saved.outcomeSummary).toMatch(/^Yeh practice call thi\. Swiggy /);
+  });
+
+  it("leaves the real call to be made", async () => {
+    const { task, steps, saved } = await practise("en");
+    expect(await stepsOf(task.id)).toEqual(steps);
+    const [after] = await getDb().select().from(tasks).where(eq(tasks.id, task.id));
+    expect(after?.status).toBe("in_progress");
+    const next = steps.find((s) => s.isCompleted === 0)!.title;
+    expect(saved.nextAction).toBe(next);
     expect((await memoryOf(task.id)).nextAction).toBe(next);
+  });
+
+  it("keeps the spoken recap about the real task", async () => {
+    const { task, recap } = await practise("en");
+    expect((await memoryOf(task.id)).spokenScript).toBe(recap);
+  });
+
+  it("is no longer where the person left off once they tick a step", async () => {
+    const { task, steps } = await practise("en");
+    const open = steps.find((s) => s.isCompleted === 0)!;
+    await tickStep(json("PATCH", { isCompleted: true }), params({ id: task.id, stepId: open.id }));
+    const done = steps.filter((s) => s.isCompleted === 1).length + 1;
+    expect((await memoryOf(task.id)).lastSummary).toBe(`${done} of ${steps.length} steps done.`);
   });
 });
 

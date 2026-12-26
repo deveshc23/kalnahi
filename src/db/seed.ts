@@ -145,15 +145,15 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
   await db.insert(taskSteps).values([
     { id: newId("stp"), taskId: t1, stepOrder: 1, title: "Confirm the order and the delay", descriptionPlain: "Order ORD-99214 was cancelled 10 days ago. The ₹2,450 hasn't come back.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
     { id: newId("stp"), taskId: t1, stepOrder: 2, title: "Send the complaint email", descriptionPlain: "It says the refund is late and asks for a ticket number.", stepType: "send_draft", isCompleted: 1, completedAt: ts },
-    { id: newId("stp"), taskId: t1, stepOrder: 3, title: "Call Swiggy support", descriptionPlain: "KalNahi talks, and stops the moment anyone asks for your OTP.", stepType: "make_call", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t1, stepOrder: 4, title: "Keep the ticket number", descriptionPlain: "KalNahi saves it here when the call ends.", stepType: "confirm_outcome", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t1, stepOrder: 3, title: "Call Swiggy support", descriptionPlain: "Practise it with KalNahi first. It stops the moment anyone asks for your OTP.", stepType: "make_call", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t1, stepOrder: 4, title: "Keep the ticket number", descriptionPlain: "Write it down before you hang up, so you can pick this up any day.", stepType: "confirm_outcome", isCompleted: 0, completedAt: null },
 
     { id: newId("stp"), taskId: t2, stepOrder: 1, title: "Find the double charge", descriptionPlain: "Consumables Pack B, ₹2,200, is on invoice INV-AP-88214 twice.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
     { id: newId("stp"), taskId: t2, stepOrder: 2, title: "Ask the billing desk to correct it", descriptionPlain: "The WhatsApp message is ready. Read it once and send it.", stepType: "send_draft", isCompleted: 0, completedAt: null },
     { id: newId("stp"), taskId: t2, stepOrder: 3, title: "Play the recap for your parent", descriptionPlain: "A short spoken summary at a calm pace, so nothing gets missed.", stepType: "reminder", isCompleted: 0, completedAt: null },
 
     { id: newId("stp"), taskId: t3, stepOrder: 1, title: "Pick a time on Monday", descriptionPlain: "10:00 to 11:30 in the morning avoids the traffic.", stepType: "review_doc", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t3, stepOrder: 2, title: "Call the clinic to move it", descriptionPlain: "KalNahi confirms the new time and notes any instructions.", stepType: "make_call", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t3, stepOrder: 2, title: "Call the clinic to move it", descriptionPlain: "Practise it with KalNahi first, then ask them to confirm the new time.", stepType: "make_call", isCompleted: 0, completedAt: null },
   ]);
 
   await db.insert(documents).values({
@@ -230,10 +230,10 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       taskId: t1,
       sessionId,
       lastSummary: "The refund is 10 days late, and Swiggy hasn't answered your complaint email.",
-      nextAction: "Start the call. KalNahi chases the refund and refuses if they ask for your OTP.",
+      nextAction: "Practise the call. KalNahi asks for the refund, and refuses if anyone wants your OTP.",
       keyFactsJson: JSON.stringify(["Vendor: Swiggy", "Order: ORD-99214", "Amount: ₹2,450"]),
       spokenScript:
-        "Swiggy ka ₹2,450 refund 10 din se pending hai. Draft ready hai, aur aap ek tap mein guarded call start kar sakte hain.",
+        "Swiggy ka ₹2,450 refund 10 din se pending hai. Draft ready hai, aur aap ek tap mein call ki practice kar sakte hain.",
       spokenLanguage: "hinglish",
       updatedAt: ts,
     },
@@ -254,7 +254,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       taskId: t3,
       sessionId,
       lastSummary: "Friday evening doesn't work. You want Monday morning instead.",
-      nextAction: "Send the WhatsApp message, or let KalNahi call the clinic.",
+      nextAction: "Send the WhatsApp message, or call the clinic.",
       keyFactsJson: JSON.stringify(["Ref: APT-4419", "Target: Monday 10–11:30 AM"]),
       spokenScript:
         "Dr. Kulkarni ka appointment Friday se Monday subah shift karna hai. Ek message ya call mein confirm ho jayega.",

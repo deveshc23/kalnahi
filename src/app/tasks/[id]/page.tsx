@@ -165,8 +165,7 @@ export default function TaskPage() {
   const draft = data.drafts[0];
   const done = steps.filter((s) => s.isCompleted === 1).length;
   const finished = steps.length > 0 && done === steps.length;
-  const settledCalls = data.calls.filter((c) => c.outcomeSummary);
-  const callOutcome = settledCalls[0]?.outcomeSummary ?? null;
+  const practiceCalls = data.calls.filter((c) => c.outcomeSummary);
   const guided = uiPolicy.density === "guided";
   const due = formatDue(task.dueDate);
   const sendStep = steps.find((s) => s.stepType === "send_draft" && s.isCompleted !== 1);
@@ -180,7 +179,6 @@ export default function TaskPage() {
         <StepList
           steps={steps}
           granularity={uiPolicy.stepGranularity}
-          callOutcome={callOutcome}
           onToggle={(s) => void toggleStep(s)}
         />
       ),
@@ -298,13 +296,13 @@ export default function TaskPage() {
         </section>
       )}
 
-      {settledCalls.length > 0 && (
+      {practiceCalls.length > 0 && (
         <section aria-labelledby="calls-title">
           <h2 id="calls-title" className="text-xl">
-            Calls so far
+            Practice calls
           </h2>
           <ul className="mt-2 divide-y divide-rule border-y border-rule">
-            {settledCalls.map((call) => (
+            {practiceCalls.map((call) => (
               <li key={call.id} className="py-3">
                 {call.outcomeSummary}
                 {call.endedAt && <span className="block text-sm text-ink-2">{formatWhen(call.endedAt)}</span>}
@@ -372,8 +370,6 @@ export default function TaskPage() {
             taskId={taskId}
             steps={steps}
             memory={memoryCard}
-            callOutcome={callOutcome}
-            awaitingReply={task.status === "awaiting_external"}
             policy={uiPolicy}
             hasDocument={Boolean(doc)}
             onOpen={openSection}

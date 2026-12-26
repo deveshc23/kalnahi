@@ -31,6 +31,23 @@ export function buildGreeting(input: {
   }
 }
 
+/** "Apollo Clinic / Dr. Kulkarni" answers the phone as "Apollo Clinic". */
+export function otherSideName(vendorName: string | null | undefined): string | null {
+  return vendorName?.split(/\s*\/\s*/)[0]?.trim() || null;
+}
+
+/** Comes before anything a practice call "settled", since nobody outside has heard it. */
+export function buildPracticeNote(input: { language: SupportedLanguage; otherSide: string | null }): string {
+  switch (scriptLanguage(input.language)) {
+    case "hi":
+      return `यह प्रैक्टिस कॉल थी। ${input.otherSide ?? "कंपनी"} तक यह बात नहीं पहुँची है।`;
+    case "en":
+      return input.otherSide ? `Practice call, so ${input.otherSide} hasn't heard this.` : "Practice call, so nobody else has heard this.";
+    case "hinglish":
+      return `Yeh practice call thi. ${input.otherSide ?? "Company"} tak yeh baat nahi pahunchi hai.`;
+  }
+}
+
 type RefusalKind = "secret" | "pressure" | "part_refund" | "payment";
 
 function refusalKind(risk: FirewallRiskCategory, category: TaskCategory, amountInr: number | null): RefusalKind {

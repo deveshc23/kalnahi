@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { groupLinkedTasks } from "@/domain/taskGroups";
-import { buildGreeting, buildRefusal } from "@/domain/callScripts";
+import { buildGreeting, buildPracticeNote, buildRefusal, otherSideName } from "@/domain/callScripts";
 import { evaluateFirewallVerdict } from "@/domain/firewall";
 import { SUPPORTED_LANGUAGE_CODES } from "@/domain/languages";
 import { DEFAULT_POLICY_WEIGHTS, applyFeedbackSignal, computeUiPolicy } from "@/domain/policyEngine";
@@ -83,6 +83,22 @@ describe("What KalNahi says on a call", () => {
     expect(greeting).toContain("ORD-99214");
     // The old line read as if the caller worked at Swiggy.
     expect(greeting).not.toMatch(/main Swiggy se/i);
+  });
+});
+
+describe("The line that marks a practice call", () => {
+  it("names the company that answers the phone", () => {
+    expect(otherSideName("Apollo Clinic / Dr. Kulkarni")).toBe("Apollo Clinic");
+    expect(buildPracticeNote({ language: "en", otherSide: "Apollo Clinic" })).toBe("Practice call, so Apollo Clinic hasn't heard this.");
+  });
+  it("still makes sense when the task names no company", () => {
+    expect(otherSideName(null)).toBeNull();
+    expect(otherSideName(" / ")).toBeNull();
+    for (const language of ["en", "hi", "hinglish"] as const) {
+      const note = buildPracticeNote({ language, otherSide: null });
+      expect(note).not.toMatch(/null|undefined/);
+      expect(note).toMatch(/nobody else has|कंपनी तक|Company tak/);
+    }
   });
 });
 
