@@ -7,6 +7,7 @@ import { getPolicyWeights } from "@/db/repositories";
 import { buildRefusal } from "@/domain/callScripts";
 import { evaluateFirewallVerdict } from "@/domain/firewall";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
+import { LanguageCodeSchema } from "@/domain/languages";
 import { getSarvamAdapters } from "@/services/sarvam";
 import { AppError, errorResponse } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/rateLimit";
@@ -52,9 +53,14 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const policy = computeUiPolicy(weights, task.stakesScore);
 
     let repText = "";
+    let repLanguage: SupportedLanguage = lang;
     const contentType = req.headers.get("content-type") ?? "";
     if (contentType.includes("multipart/form-data")) {
       const form = await req.formData();
+      const rawRepLang = form.get("repLanguage");
+      if (typeof rawRepLang === "string" && rawRepLang.trim()) {
+        repLanguage = LanguageCodeSchema.parse(rawRepLang);
+      }
       const rawAudio = form.get("audio");
       if (!(rawAudio instanceof File) || rawAudio.size === 0) {
         throw new AppError("INVALID_INPUT", "No audio clip received.", 400);
@@ -67,7 +73,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         buffer: buf,
         fileName: "rep_turn.webm",
         mimeType: rawAudio.type.split(";")[0]?.trim() || "audio/webm",
-        languageHint: lang,
+        languageHint: repLanguage,
       });
       repText = stt.transcript;
     } else {
@@ -75,8 +81,11 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         .object({
           repText: z.string().max(1500).optional(),
           autoSimulateRep: z.boolean().optional().default(false),
+          repLanguage: LanguageCodeSchema.optional(),
         })
         .parse(await req.json());
+
+      if (body.repLanguage) repLanguage = body.repLanguage;
 
       if (body.autoSimulateRep) {
         const repTurnsSoFar = existingTurns.filter((t) => t.speaker === "rep").length;
@@ -85,7 +94,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
           category: task.category as TaskCategory,
           vendorName: task.vendorName,
           amountInr: task.amountInr,
-          language: lang,
+          language: repLanguage,
           turnNumber: repTurnsSoFar + 1,
           history: existingTurns.map((t) => ({
             speaker: t.speaker as "agent" | "rep" | "system",
@@ -102,14 +111,30 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       throw new AppError("INVALID_INPUT", "Empty turn text — speak or enter a line.", 400);
     }
 
+    // Live Mayura cross-language relay: if rep speaks another Indian language, translate to user's language for display & checks!
+    let repTranslatedForUser: string | null = null;
+    if (repLanguage !== lang) {
+      try {
+        repTranslatedForUser = await sarvam.translate.translateText({
+          text: repText,
+          sourceLanguage: repLanguage,
+          targetLanguage: lang === "hinglish" ? "en" : lang,
+          mode: "modern-colloquial",
+        });
+      } catch {
+        repTranslatedForUser = null;
+      }
+    }
+
     const ts = nowIso();
     // 1. Evaluate incoming rep turn through Sarvam Prism + deterministic safety floor
+    const textForCheck = repTranslatedForUser ? `${repText} | ${repTranslatedForUser}` : repText;
     const prismScores = await sarvam.prism.evaluateCallTurn({
-      utterance: repText,
+      utterance: textForCheck,
       speaker: "rep",
       taskGoal: task.title,
     });
-    const verdict = evaluateFirewallVerdict(repText, prismScores, policy);
+    const verdict = evaluateFirewallVerdict(textForCheck, prismScores, policy);
 
     const nextIdx = existingTurns.length;
     const repTurnStatus =
@@ -156,7 +181,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
 
       return NextResponse.json({
         status: verdict.action === "HARD_BLOCK" ? "BLOCKED" : "CONFIRM",
-        repTurn,
+        repTurn: { ...repTurn, translatedText: repTranslatedForUser, repLanguage },
         agentTurn: null,
         audio: null,
         firewall: {
@@ -226,17 +251,32 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     };
     await db.insert(callTurns).values(agentTurn);
 
+    // Live Mayura cross-language relay for outgoing agent reply when rep speaks a different Indian language
+    let agentTranslatedForRep: string | null = null;
+    if (repLanguage !== lang) {
+      try {
+        agentTranslatedForRep = await sarvam.translate.translateText({
+          text: safeReplyText,
+          sourceLanguage: lang === "hinglish" ? "auto" : lang,
+          targetLanguage: repLanguage,
+          mode: "modern-colloquial",
+        });
+      } catch {
+        agentTranslatedForRep = null;
+      }
+    }
+
     const synth = await sarvam.speech.synthesize({
-      text: safeReplyText,
-      language: lang,
+      text: agentTranslatedForRep ?? safeReplyText,
+      language: agentTranslatedForRep ? repLanguage : lang,
       pace: policy.voicePace,
     });
 
     return NextResponse.json({
       status: "SENT",
-      repTurn,
-      agentTurn,
-      audio: { ...synth, fallbackText: safeReplyText },
+      repTurn: { ...repTurn, translatedText: repTranslatedForUser, repLanguage },
+      agentTurn: { ...agentTurn, translatedText: agentTranslatedForRep, repLanguage },
+      audio: { ...synth, fallbackText: agentTranslatedForRep ?? safeReplyText },
       firewall: {
         eventId: firewallEventRow?.id ?? null,
         action: verdict.action,

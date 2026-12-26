@@ -14,7 +14,7 @@ export interface IntakeStage {
 export function stagesFor(input: { voice: boolean; document: boolean; mockMode: boolean }): IntakeStage[] {
   const pace = (live: number) => (input.mockMode ? 420 : live);
   return [
-    ...(input.voice ? [{ label: "Listening to your note", model: "Saaras v4", estimateMs: pace(2500) }] : []),
+    ...(input.voice ? [{ label: "Listening to your note", model: "Dictate", estimateMs: pace(2500) }] : []),
     ...(input.document ? [{ label: "Reading the document", model: "Document AI", estimateMs: pace(9000) }] : []),
     { label: "Splitting it into tasks and writing the messages", model: "Sarvam 105B", estimateMs: pace(5000) },
     { label: "Weighing what's at stake", model: "Sarvam Prism", estimateMs: pace(2000) },

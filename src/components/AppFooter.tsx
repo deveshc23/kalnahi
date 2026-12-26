@@ -5,7 +5,8 @@ const BUILT_ON = [
   ["Sarvam 105B", "splits your note into tasks, writes the messages and does the talking"],
   ["Sarvam Prism", "scores every line of a call before KalNahi answers"],
   ["Document AI", "reads bills, notices and photos"],
-  ["Saaras v4", "turns your voice note into text"],
+  ["Dictate", "turns your voice note into clean text"],
+  ["Saaras v4", "writes down what the other side says on a call"],
   ["Bulbul v4", "speaks the recaps and the replies"],
   ["Mayura", "puts KalNahi's greeting and refusals into the language of the call"],
 ] as const;

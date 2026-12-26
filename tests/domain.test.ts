@@ -119,3 +119,33 @@ describe("10 Indian Languages Registry", () => {
     expect(mapBcp47ToSupportedLanguage("kn-IN", "en")).toBe("kn");
   });
 });
+
+describe("Dictate & Token Factory Mock Adapters", () => {
+  it("cleans fillers via Dictate while preserving raw transcript", async () => {
+    const mock = createMockSarvamAdapters();
+    const res = await mock.dictate.cleanTranscribe({
+      buffer: Buffer.from("fake"),
+      fileName: "rant.webm",
+      mimeType: "audio/webm",
+      languageHint: "hinglish",
+    });
+    expect(res.rawTranscript.toLowerCase()).toContain("uh matlab");
+    expect(res.cleanedText.toLowerCase()).not.toContain("uh matlab");
+    expect(res.corrections.length).toBeGreaterThan(0);
+  });
+
+  it("produces an independent Token Factory 2nd-opinion audit for medical bills", async () => {
+    const mock = createMockSarvamAdapters();
+    const audit = await mock.tokenFactory.secondOpinionAudit({
+      taskTitle: "Verify Apollo discharge bill",
+      vendorName: "Apollo Hospital",
+      amountInr: 18450,
+      existingSummary: "Duplicate fee ₹2,200 flagged.",
+      existingRedFlags: ["Duplicate consumables line"],
+      language: "en",
+    });
+    expect(audit.modelUsed).toContain("Token Factory");
+    expect(audit.verdict).toBe("additional_risk");
+    expect(audit.additionalFlags.length).toBeGreaterThan(0);
+  });
+});

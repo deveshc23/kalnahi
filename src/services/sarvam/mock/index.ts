@@ -58,6 +58,49 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
       },
     },
 
+    tokenFactory: {
+      async secondOpinionAudit({ taskTitle, vendorName, amountInr, existingRedFlags }) {
+        await sleep(320);
+        const isMedical = (vendorName ?? "").toLowerCase().includes("apollo") || taskTitle.toLowerCase().includes("bill");
+        const amt = amountInr ? `₹${amountInr.toLocaleString("en-IN")}` : "the billed amount";
+        return {
+          modelUsed: "gemma4 (Token Factory)",
+          verdict: isMedical ? "additional_risk" : "agree",
+          confidenceScore: 0.89,
+          summary: isMedical
+            ? `Independent Gemma 4 cross-check agrees with Sarvam 105B on ${existingRedFlags.length} flagged issue(s) and suggests auditing GST/consumables categorization for ${amt}.`
+            : `Independent Gemma 4 cross-check confirms Sarvam 105B's assessment for ${vendorName ?? "this task"} (${amt}) with no missed high-risk clauses.`,
+          additionalFlags: isMedical
+            ? [
+                "Verify whether TPA/insurance pre-authorization excludes non-payable consumables before signing discharge.",
+                "Ask for GST-split receipt copy to prevent reimbursement rejection.",
+              ]
+            : ["Request written SLA deadline & grievance reference ID in the first reply."],
+          recommendedAction: "Send the written follow-up before paying or accepting any partial voucher.",
+        };
+      },
+    },
+
+    dictate: {
+      async cleanTranscribe({ languageHint }) {
+        await sleep(280);
+        return {
+          rawTranscript:
+            "uh matlab mera Swiggy ka order... wait nahi ₹2,450 refund 10 din se atka hai yaar aur Friday shaam dentist reschedule bhi karna hai",
+          cleanedText:
+            languageHint === "en"
+              ? "My ₹2,450 Swiggy refund has been stuck for 10 days, and I also need to reschedule Friday evening's dentist call."
+              : "Mera Swiggy ka ₹2,450 refund 10 din se atka hai aur mujhe Friday shaam ka dentist call bhi reschedule karna hai.",
+          detectedLanguage: languageHint,
+          corrections: [
+            { heard: "uh matlab / yaar", wrote: "(removed fillers)", source: "style_clean" },
+            { heard: "wait nahi ₹2,450", wrote: "₹2,450", source: "false_start_cleanup" },
+          ],
+          degraded: null,
+        };
+      },
+    },
+
     prism: {
       async scoreTaskStakes({ text, category, hasDocument }) {
         await sleep(120);

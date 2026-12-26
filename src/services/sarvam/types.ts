@@ -107,6 +107,23 @@ export interface SpeechTranscribeResult {
   durationMs: number;
 }
 
+export interface DictateResult {
+  rawTranscript: string;
+  cleanedText: string;
+  detectedLanguage: SupportedLanguage;
+  corrections: Array<{ heard: string; wrote: string; source: string }>;
+  degraded: string | null;
+}
+
+export interface SecondOpinionResult {
+  modelUsed: string;
+  verdict: "agree" | "partial" | "additional_risk";
+  confidenceScore: number;
+  summary: string;
+  additionalFlags: string[];
+  recommendedAction: string;
+}
+
 export interface SarvamAdapterSuite {
   isMock: boolean;
   llm: {
@@ -124,6 +141,24 @@ export interface SarvamAdapterSuite {
       language: SupportedLanguage;
       history: Array<{ speaker: string; text: string }>;
     }): Promise<{ outcomeSummary: string; nextAction: string }>;
+  };
+  tokenFactory: {
+    secondOpinionAudit(input: {
+      taskTitle: string;
+      vendorName: string | null;
+      amountInr: number | null;
+      existingSummary: string;
+      existingRedFlags: string[];
+      language: SupportedLanguage;
+    }): Promise<SecondOpinionResult>;
+  };
+  dictate: {
+    cleanTranscribe(input: {
+      buffer: Buffer;
+      fileName: string;
+      mimeType: string;
+      languageHint: SupportedLanguage;
+    }): Promise<DictateResult>;
   };
   prism: {
     scoreTaskStakes(input: {

@@ -78,8 +78,10 @@ export async function POST(req: Request) {
     const weights = await getPolicyWeights(sessionId, "global");
     const ts = nowIso();
 
-    // 1. Optional voice transcription via Saaras v4
+    // 1. Optional voice rant intake via Dictate v2 (filler-stripped clean text!) with Saaras v4 fallback
     let transcribedText = "";
+    let rawTranscript = "";
+    let dictateCorrections: Array<{ heard: string; wrote: string; source: string }> = [];
     if (audioFile) {
       if (audioFile.size > MAX_UPLOAD_BYTES) {
         throw new AppError("FILE_TOO_LARGE", "Audio clip exceeds 10 MB limit.", 413);
@@ -89,14 +91,30 @@ export async function POST(req: Request) {
         throw new AppError("UNSUPPORTED_FILE", "Unsupported audio format. Please use WebM, WAV, MP3, or OGG.", 415);
       }
       const buf = Buffer.from(await audioFile.arrayBuffer());
-      const stt = await sarvam.speech.transcribe({
-        buffer: buf,
-        fileName: sanitizeFileName(audioFile.name || "voice.webm"),
-        mimeType: mime,
-        languageHint,
-      });
-      transcribedText = stt.transcript;
-      languageHint = stt.detectedLanguage;
+      const safeAudioName = sanitizeFileName(audioFile.name || "voice.webm");
+      try {
+        const dictated = await sarvam.dictate.cleanTranscribe({
+          buffer: buf,
+          fileName: safeAudioName,
+          mimeType: mime,
+          languageHint,
+        });
+        rawTranscript = dictated.rawTranscript;
+        transcribedText = dictated.cleanedText;
+        dictateCorrections = dictated.corrections;
+        languageHint = dictated.detectedLanguage;
+      } catch (err) {
+        if (err instanceof AppError && err.code === "SARVAM_CREDITS_EXHAUSTED") throw err;
+        const stt = await sarvam.speech.transcribe({
+          buffer: buf,
+          fileName: safeAudioName,
+          mimeType: mime,
+          languageHint,
+        });
+        rawTranscript = stt.transcript;
+        transcribedText = stt.transcript;
+        languageHint = stt.detectedLanguage;
+      }
     }
 
     // 2. Optional document parse via Document AI (in-memory only — zero raw binary persisted!)
@@ -271,6 +289,8 @@ export async function POST(req: Request) {
         tasks: createdTasks,
         links: createdLinks,
         transcribedText: transcribedText || null,
+        rawTranscript: rawTranscript || null,
+        dictateCorrections,
         documentSummary: parsedDoc ? { plainSummary: parsedDoc.plainSummary, redFlags: parsedDoc.redFlags } : null,
         mockMode: sarvam.isMock,
       },
