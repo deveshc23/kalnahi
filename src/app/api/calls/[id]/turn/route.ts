@@ -211,7 +211,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         speaker: t.speaker as "agent" | "rep" | "system",
         text: t.originalText,
       })),
-      latestRepText: repText,
+      // On a relayed call, answer the translation, or the reply picks up words from the other language.
+      latestRepText: repTranslatedForUser ?? repText,
       retentionStallDetected: verdict.primaryCategory === "retention_stall",
       sessionAffinityId: callId,
     });

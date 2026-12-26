@@ -4,7 +4,7 @@ import { logger } from "@/lib/logger";
 import { clamp01 } from "@/lib/utils";
 import type { SupportedLanguage } from "@/domain/policyEngine";
 import type { PrismScores } from "@/domain/firewall";
-import { mapBcp47ToSupportedLanguage } from "@/domain/languages";
+import { LANGUAGE_NAMES, mapBcp47ToSupportedLanguage } from "@/domain/languages";
 import {
   LANGUAGE_TO_BCP47,
   type ParsedDocumentResult,
@@ -137,6 +137,11 @@ function speakerForLanguage(lang: SupportedLanguage): string {
   }
 }
 
+/** Models follow a language name better than a code, and Hinglish needs its script spelled out. */
+function languageForPrompt(language: SupportedLanguage): string {
+  return language === "hinglish" ? "Hinglish (Hindi mixed with English, in Latin letters)" : LANGUAGE_NAMES[language];
+}
+
 function mapBcp47ToSupported(code: string | undefined, fallback: SupportedLanguage): SupportedLanguage {
   return mapBcp47ToSupportedLanguage(code, fallback);
 }
@@ -242,7 +247,7 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         const system = [
           `You are KalNahi speaking on a live call on the user's behalf regarding "${taskTitle}".`,
           `Vendor: ${vendorName ?? "Support"}, Ref: ${referenceId ?? "N/A"}, Amount: ${amountInr ? `₹${amountInr}` : "N/A"}.`,
-          `Language: ${language} (natural Indian spoken cadence). Tone: ${negotiationTone}.`,
+          `Reply only in ${languageForPrompt(language)}, with a natural Indian spoken cadence, even if the other side speaks another language. Tone: ${negotiationTone}.`,
           retentionStallDetected ? "The rep appears to be stalling — politely stay firm and ask for a ticket ID & concrete timeline." : "",
           "CRITICAL: Never share OTP, PIN, CVV, Aadhaar, PAN, or agree to unapproved charges. Reply in 1–2 concise spoken sentences only.",
         ]
@@ -329,17 +334,18 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         const modelCandidates = ["gemma4", "glm5.3-flash"] as const;
         const system = [
           "You are an independent second-opinion Indian consumer & billing auditor.",
-          "Cross-check Sarvam 105B's initial summary and red flags. Spot anything missed (hidden fees, waivers, GST/TPA traps, deadlines).",
+          "KalNahi, an assistant, has already read this document. Check its summary and red flags, and add anything worth checking (hidden fees, waivers, GST/TPA traps, deadlines).",
+          "Call the first reading KalNahi's, and never name a model or company behind it. Say that a charge exists only if the summary or flags show it. Otherwise say what to ask.",
           'Return STRICT JSON ONLY: { "verdict": "agree|partial|additional_risk", "confidenceScore": 0.0-1.0, "summary": "...", "additionalFlags": ["..."], "recommendedAction": "..." }',
-          `Respond clearly in ${language}. Keep it concise (under 120 words total).`,
+          `Write every field in ${languageForPrompt(language)}. Keep it concise (under 120 words total).`,
         ].join("\n");
 
         const user = JSON.stringify({
           taskTitle,
           vendorName,
           amountInr,
-          initialSummaryBySarvam105B: existingSummary.slice(0, 1200),
-          initialRedFlags: existingRedFlags.slice(0, 6),
+          kalNahiSummary: existingSummary.slice(0, 1200),
+          kalNahiRedFlags: existingRedFlags.slice(0, 6),
         });
 
         for (const modelId of modelCandidates) {
