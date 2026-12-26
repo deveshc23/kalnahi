@@ -112,6 +112,16 @@ interface TtsResponse {
   audios?: string[];
 }
 
+interface DictateApiResponse {
+  request_id?: string;
+  model?: string;
+  transcript?: string;
+  text?: string;
+  language_code?: string | null;
+  degraded?: string | null;
+  corrections?: Array<{ heard?: string; wrote?: string; source?: string }>;
+}
+
 interface TranslateResponse {
   translated_text?: string;
 }
@@ -311,6 +321,105 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
           transcript,
           "sarvam-105b"
         );
+      },
+    },
+
+    tokenFactory: {
+      async secondOpinionAudit({ taskTitle, vendorName, amountInr, existingSummary, existingRedFlags, language }) {
+        const modelCandidates = ["gemma4", "glm5.3-flash"] as const;
+        const system = [
+          "You are an independent second-opinion Indian consumer & billing auditor.",
+          "Cross-check Sarvam 105B's initial summary and red flags. Spot anything missed (hidden fees, waivers, GST/TPA traps, deadlines).",
+          'Return STRICT JSON ONLY: { "verdict": "agree|partial|additional_risk", "confidenceScore": 0.0-1.0, "summary": "...", "additionalFlags": ["..."], "recommendedAction": "..." }',
+          `Respond clearly in ${language}. Keep it concise (under 120 words total).`,
+        ].join("\n");
+
+        const user = JSON.stringify({
+          taskTitle,
+          vendorName,
+          amountInr,
+          initialSummaryBySarvam105B: existingSummary.slice(0, 1200),
+          initialRedFlags: existingRedFlags.slice(0, 6),
+        });
+
+        for (const modelId of modelCandidates) {
+          try {
+            const res = await sarvamFetch<ChatCompletionResponse>("/v2/chat/completions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model: modelId,
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: user },
+                ],
+                temperature: 0.2,
+                max_tokens: 600,
+              }),
+            });
+            const raw = res.choices?.[0]?.message?.content ?? "";
+            const parsed = JSON.parse(extractJsonObject(raw)) as {
+              verdict?: "agree" | "partial" | "additional_risk";
+              confidenceScore?: number;
+              summary?: string;
+              additionalFlags?: string[];
+              recommendedAction?: string;
+            };
+            return {
+              modelUsed: `${modelId} (Token Factory)`,
+              verdict: parsed.verdict ?? "agree",
+              confidenceScore: clamp01(parsed.confidenceScore ?? 0.85),
+              summary: parsed.summary ?? "Second-opinion audit completed.",
+              additionalFlags: Array.isArray(parsed.additionalFlags) ? parsed.additionalFlags.slice(0, 4) : [],
+              recommendedAction: parsed.recommendedAction ?? "Proceed with written confirmation before paying.",
+            };
+          } catch (err) {
+            if (err instanceof AppError && err.code === "SARVAM_CREDITS_EXHAUSTED") throw err;
+            logger.warn("token_factory_model_fallback", { modelId, error: err instanceof Error ? err.message : "unknown" });
+          }
+        }
+        throw new AppError("SARVAM_UPSTREAM_ERROR", "Token Factory second-opinion models are temporarily unavailable.", 502, true);
+      },
+    },
+
+    dictate: {
+      async cleanTranscribe({ buffer, fileName, mimeType, languageHint }) {
+        const form = new FormData();
+        form.append("file", new Blob([new Uint8Array(buffer)], { type: mimeType }), fileName);
+        form.append("language_code", languageHint === "hinglish" ? "hi-IN" : LANGUAGE_TO_BCP47[languageHint]);
+        form.append("mode", languageHint === "hinglish" ? "codemix" : "transcribe");
+        form.append("style", JSON.stringify({ preset: "clean" }));
+        form.append(
+          "vocabulary",
+          JSON.stringify({
+            keyterms: ["Swiggy", "Zomato", "BESCOM", "Apollo", "IndiGo", "Amazon", "Flipkart", "OTP", "PNR", "UTR", "TPA"],
+          })
+        );
+
+        try {
+          const res = await sarvamFetch<DictateApiResponse>("/v2/dictate", {
+            method: "POST",
+            body: form,
+          });
+          const raw = (res.transcript ?? res.text ?? "").trim();
+          const cleaned = (res.text ?? raw).trim();
+          return {
+            rawTranscript: raw,
+            cleanedText: cleaned,
+            detectedLanguage: mapBcp47ToSupported(res.language_code ?? undefined, languageHint),
+            corrections: (res.corrections ?? []).map((c) => ({
+              heard: c.heard ?? "",
+              wrote: c.wrote ?? "",
+              source: c.source ?? "dictate",
+            })),
+            degraded: res.degraded ?? null,
+          };
+        } catch (err) {
+          if (err instanceof AppError && err.code === "SARVAM_CREDITS_EXHAUSTED") throw err;
+          // Graceful fallback to Saaras v4 if Dictate hits a transient issue
+          logger.warn("dictate_fallback_to_saaras", { error: err instanceof Error ? err.message : "unknown" });
+          throw err;
+        }
       },
     },
 

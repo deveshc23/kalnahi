@@ -1,65 +1,82 @@
-# KalNahi (कल नहीं) — Adaptive Everyday Execution Agent
+# KalNahi (कल नहीं) — Finish the Task You've Been Avoiding
 
-> Built for the **Sarvam Year-End Hackathon** (*Resolution 05: Stop Procrastinating*).
-> *"Not Tomorrow. Dump the bill, notice, or Hinglish voice rant you've been putting off — KalNahi splits intersecting tasks, decodes paperwork, drafts formal follow-ups, negotiates safely with a live **Sarvam Prism** firewall, and learns how you work."*
+> **Live App:** [`https://kalnahi-d5ti.vercel.app/`](https://kalnahi-d5ti.vercel.app/) &nbsp;·&nbsp;
+> **Track:** Sarvam Year-End Hackathon — *Resolution 05: Stop Procrastinating* &nbsp;·&nbsp;
+> **CI:** ![CI](https://github.com/deveshc23/kalnahi/actions/workflows/ci.yml/badge.svg)
 
----
+**"Finish the task you've been avoiding — safely, in your language."**
 
-## Why KalNahi Is Different
-
-- **Zero manual mode switches — Real Contextual Adaptation:** One unified engine serves busy working adults (18–50) and older parents (60+) alike. It continuously adapts layout density, font scale, spoken readback pace, step granularity, call firmness, and safety thresholds from task stakes + implicit/explicit feedback signals (*"Explain simpler"*, audio replays, draft edits, snoozes, firewall decisions).
-- **Intersecting Task Decomposition:** Drop one messy compound Hinglish voice note (e.g., *"Mummy's hospital bill looks wrong AND reschedule Dr. Kulkarni's Friday call"*) — KalNahi splits it into linked tasks sharing extracted context.
-- **Live Multilingual Call Studio + `Sarvam Prism` Safety Firewall:** Browser-based live call studio (`Saaras v4` → `Sarvam Prism` → `Sarvam 105B Conversations` → `Bulbul v4-flash`) scoring every turn with calibrated System-1 probabilities. **Hard-blocks OTP, PIN, CVV, Aadhaar, PAN, and coercive tactics** before a word leaks.
-- **Privacy-First Zero-Login Sandbox:** Instant guest access via HttpOnly HMAC-signed session cookie. Uploaded PDFs/audio are processed in memory — raw sensitive files are **never** persisted.
+Dump a messy bill PDF, Hinglish voice rant, or confusing notice. **KalNahi** decodes it, splits intersecting tasks, cross-verifies red flags with a **2nd independent model**, dispatches real replies via **WhatsApp / Email**, and handles live multilingual calls guarded by a **real-time calibrated `Sarvam Prism` safety firewall** — automatically adapting its layout, voice pace, and safety thresholds with **zero manual mode switches**.
 
 ---
 
-## Sarvam AI Products Integrated
+## Architecture at a Glance
 
-| Product | Endpoint & Model | Role in KalNahi |
+```mermaid
+flowchart TD
+    U["User Browser (Desktop / Mobile)"] --> UI["Next.js 15 App Router (Adaptive UI + Dark Mission Control Call HUD)"]
+    UI --> API["API Route Handlers (Zod Validation + HMAC Cookie + Rate Limit)"]
+    API --> Core["Core Domain (Policy Engine · Prism Firewall · PII Redactor · Task Graph)"]
+    Core --> DB[("Drizzle ORM + SQLite / Turso Cloud LibSQL")]
+    Core --> Factory["Single MOCK_MODE Adapter Factory"]
+    Factory -->|"live"| S["8 Sarvam AI Products: 105B · Prism · Dictate · Saaras · Bulbul · Mayura · Document AI · Token Factory"]
+    Factory -->|"mock"| M["Deterministic Local Fixtures (₹0 offline testing)"]
+```
+
+---
+
+## 8 Sarvam AI Products Integrated (Zero Filler — Every One Earns Its Place)
+
+| Sarvam Product | Endpoint & Model | Concrete Role in KalNahi |
 | :--- | :--- | :--- |
-| **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b`, `sarvam-105b-conversations`) | Intersecting task decomposition, formal drafts, live call negotiation, AI Support Rep simulator (`x-session-affinity` prompt caching) |
-| **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Single-pass calibrated probabilities (`noul` / `score`) for task stakes and real-time Safety Firewall HUD |
-| **Saaras** | `POST /speech-to-text` (`saaras:v4`, `mode=codemix`) | Multilingual & Hinglish voice rant + live call turn transcription |
-| **Bulbul** | `POST /text-to-speech` (`bulbul:v4-flash`) | Adaptive-pace spoken memory recaps and live call replies |
-| **Document AI** | `POST /doc-ai/v1/job/parse` (+ status/results) | Parses bills, notices, hospital discharge PDFs into structured fields & red flags |
-| **Mayura** | `POST /translate` (`mayura:v1`) | Colloquial & code-mixed translation across **10 Indian languages** (Hindi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Odia) + Indian English & Hinglish |
+| **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b`, `sarvam-105b-conversations`) | Splits intersecting compound tasks, drafts formal replies, runs live call negotiation + AI rep simulator (`x-session-affinity` caching) |
+| **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Zero-output-token calibrated probabilities (`noul` / `score`) driving the **live Radial Risk Arc & OTP/Coercion Hard-Block** |
+| **Dictate** | `POST /v2/dictate` (`style: {"preset":"clean"}`) | Cleans home **Voice Rants** (strips fillers & false starts with custom Indian vendor vocabulary) before planning |
+| **Saaras** | `POST /speech-to-text` (`saaras:v4`, `mode=codemix`) | **Verbatim** live call transcription so `Prism` never misses a sneaky OTP or urgency phrase |
+| **Bulbul** | `POST /text-to-speech` (`bulbul:v4-flash`) | Adaptive-pace spoken memory recaps (`0.90x` calmer ↔ `1.08x` brisk) & live call audio |
+| **Mayura** | `POST /translate` (`mayura:v1`) | Live **cross-language call relay** & colloquial translation across **10 scheduled Indian languages** + English & Hinglish |
+| **Document AI** | `POST /doc-ai/v1/job/parse` (+ `/status`, `/results`) | In-memory OCR of bills, hospital discharge PDFs & notices (zero raw files persisted!) |
+| **Token Factory** | `POST /v2/chat/completions` (`gemma4` / `glm5.3-flash`) | Independent **2nd-Opinion Bill Auditor** that cross-verifies `Sarvam 105B`'s red flags for missed fees & TPA/GST traps |
 
-### Supported Languages (`src/domain/languages.ts`)
-10 scheduled Indian languages natively powered by Sarvam's `saaras:v4`, `bulbul:v4-flash`, and `mayura:v1`:
+---
+
+## 10 Indian Languages Supported (`src/domain/languages.ts`)
+
 **Hindi (`hi-IN`) · Bengali (`bn-IN`) · Tamil (`ta-IN`) · Telugu (`te-IN`) · Gujarati (`gu-IN`) · Kannada (`kn-IN`) · Malayalam (`ml-IN`) · Marathi (`mr-IN`) · Punjabi (`pa-IN`) · Odia (`od-IN`)** — plus **Indian English (`en-IN`)** and **Hinglish code-mix**.
 
 ---
 
-## Quickstart (Local — Zero Credits Needed First)
+## Key Differentiators
+
+- **Closed-Loop Contextual Adaptation (No Manual Mode Toggles):** Tap **`Explain Simpler`** → watch live database policy weights update in the dark diff toast (`Simplicity`, `Voice Pace`, `Layout`) and hear `Bulbul` immediately re-read slower.
+- **Adaptive Call Studio HUD:** Focused calls enter a sleek **dark slate Mission Control HUD** with a ticking `Prism` radial SVG risk arc and optional muteable Web Audio cues — and automatically flip to **warm high-contrast daylight** when clarity adaptation shifts to `guided`.
+- **Live `Mayura` Cross-Language Relay:** Pick a different Rep Language during a call to see **Original + Live Translation** side by side.
+- **1-Tap Real Dispatch:** `Send on WhatsApp` (`wa.me/`) and `Open in Email` (`mailto:`).
+- **Cross-Session Vendor Memory:** Flags repeat issues and red flags across past bills in pure SQL.
+- **Security by Design:** HttpOnly HMAC-signed anonymous cookies (zero login wall), server-only API keys, magic-byte upload checks, **zero raw PDF/audio persistence**, regex PII redaction + deterministic safety floor backing `Prism`, and 1-click session purge (`DELETE /api/session`).
+
+---
+
+## Quickstart (Local)
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/deveshc23/kalnahi.git
 cd kalnahi
 npm install
 cp .env.example .env.local
 ```
 
-### Option 1: Demo Simulation Mode (Default — `MOCK_MODE=true`)
-Works completely offline with zero external keys or API credits, using local SQLite (`file:./data/kalnahi.db`).
+- **Demo Mode (`MOCK_MODE=true`, default):** Works completely offline with zero API keys using local SQLite (`file:./data/kalnahi.db`).
+- **Live Sarvam Mode:** Set `MOCK_MODE=false` and `SARVAM_API_KEY=<your_indus_key>` in `.env.local` (never commit `.env.local`!).
 
 ```bash
 npm run dev
 ```
-Open `http://localhost:3000` — 3 realistic Indian scenarios load automatically. Click **Call** on the Swiggy refund card and tap **Next AI Support Rep Turn** 3 times to watch the **Sarvam Prism** firewall catch the retention stall and **HARD-BLOCK** the OTP trap!
 
-### Option 2: Live Sarvam AI Mode (`MOCK_MODE=false`)
-Edit `.env.local` (never commit `.env.local`!):
-```env
-MOCK_MODE=false
-SARVAM_API_KEY=your_indus_api_key_here
-```
-Restart `npm run dev`. Every adapter switches cleanly from mock fixtures to live Sarvam endpoints via `src/services/sarvam/index.ts`.
+### Synthetic QA Test Fixtures
+See [`test-fixtures/TEST_SCRIPT.md`](./test-fixtures/TEST_SCRIPT.md) for 4 clearly watermarked synthetic Indian bills/notices (duplicate hospital fee, utility surcharge, airline voucher trap, blurry clinic receipt stress test) to verify all live APIs with minimal credits.
 
----
-
-## Verification & Quality Checks
-
+### Verification
 ```bash
 npm run typecheck
 npm run lint
@@ -69,14 +86,8 @@ npm run build
 
 ---
 
-## Documentation Suite
+## Full Engineering Documentation
 
-Full product discovery, PRD, architecture diagrams, DB ERD, API specs, roadmap, and ADRs live in [`docs/`](./docs):
-- `docs/PRODUCT_SPEC.md`
-- `docs/PRD.md`
-- `docs/TECH_STACK.md`
-- `docs/ARCHITECTURE.md`
-- `docs/DATABASE_SCHEMA.md`
-- `docs/API_SPEC.md`
-- `docs/DEVELOPMENT_ROADMAP.md`
-- `docs/DECISIONS.md`
+- [`docs/PRODUCT_SPEC.md`](./docs/PRODUCT_SPEC.md) · [`docs/PRD.md`](./docs/PRD.md) · [`docs/TECH_STACK.md`](./docs/TECH_STACK.md)
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md) · [`docs/API_SPEC.md`](./docs/API_SPEC.md)
+- [`docs/DEVELOPMENT_ROADMAP.md`](./docs/DEVELOPMENT_ROADMAP.md) · [`docs/DECISIONS.md`](./docs/DECISIONS.md)

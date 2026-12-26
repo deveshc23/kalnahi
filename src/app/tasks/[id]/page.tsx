@@ -110,6 +110,31 @@ export default function TaskDetailPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [adaptDiff, setAdaptDiff] = useState<AdaptationDiffPayload | null>(null);
   const [draftLang, setDraftLang] = useState<SupportedLanguage>("hinglish");
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [secondOpinion, setSecondOpinion] = useState<{
+    modelUsed: string;
+    verdict: "agree" | "partial" | "additional_risk";
+    confidenceScore: number;
+    summary: string;
+    additionalFlags: string[];
+    recommendedAction: string;
+  } | null>(null);
+
+  async function runSecondOpinion() {
+    setAuditLoading(true);
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/second-opinion`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json?.error?.message ?? "Second opinion unavailable.");
+        return;
+      }
+      setSecondOpinion(json.audit);
+      showToast(`Verified by ${json.audit.modelUsed}`);
+    } finally {
+      setAuditLoading(false);
+    }
+  }
 
   const showAdaptDiff = (payload: AdaptationDiffPayload) => {
     setAdaptDiff(payload);
@@ -456,6 +481,57 @@ export default function TaskDetailPage() {
                 </dl>
               </section>
             )}
+
+            {/* Token Factory Independent 2nd-Opinion Bill Auditor */}
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
+                    2nd-Opinion Audit (Token Factory)
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    Cross-check Sarvam 105B with an independent open-weight model (Gemma 4 / GLM 5.3 Flash)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void runSecondOpinion()}
+                  disabled={auditLoading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--indigo-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--indigo-ink)] transition hover:brightness-95 disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {auditLoading ? "Auditing…" : secondOpinion ? "Re-run Audit" : "Double-Check Bill"}
+                </button>
+              </div>
+
+              {secondOpinion && (
+                <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--ink-primary)]">{secondOpinion.modelUsed}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        secondOpinion.verdict === "additional_risk"
+                          ? "bg-[var(--warn-amber-soft)] text-[var(--warn-amber)]"
+                          : "bg-[var(--safe-emerald-soft)] text-[var(--safe-emerald)]"
+                      }`}
+                    >
+                      {secondOpinion.verdict.replace("_", " ")} · {Math.round(secondOpinion.confidenceScore * 100)}%
+                    </span>
+                  </div>
+                  <p className="text-[var(--ink-secondary)]">{secondOpinion.summary}</p>
+                  {secondOpinion.additionalFlags.length > 0 && (
+                    <ul className="list-disc space-y-1 pl-4 text-[var(--ink-primary)]">
+                      {secondOpinion.additionalFlags.map((flag) => (
+                        <li key={flag}>{flag}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="font-medium text-[var(--indigo-ink)]">
+                    Recommended: {secondOpinion.recommendedAction}
+                  </p>
+                </div>
+              )}
+            </section>
 
             {/* Action Steps */}
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">

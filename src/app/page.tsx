@@ -256,10 +256,11 @@ export default function WorkspacePage() {
 
       const createdCount = Array.isArray(json.tasks) ? json.tasks.length : 1;
       const linkedCount = Array.isArray(json.links) ? json.links.length : 0;
+      const cleanedCount = Array.isArray(json.dictateCorrections) ? json.dictateCorrections.length : 0;
       setSuccessNote(
         `Done! Created ${createdCount} action card${createdCount > 1 ? "s" : ""}${
           linkedCount > 0 ? ` (${linkedCount} linked)` : ""
-        }. Scroll below to review the draft or start a guarded call.`
+        }${cleanedCount > 0 ? ` · Dictate cleaned ${cleanedCount} filler/term${cleanedCount > 1 ? "s" : ""}` : ""}. Scroll below to review.`
       );
       setText("");
       setSelectedFile(null);

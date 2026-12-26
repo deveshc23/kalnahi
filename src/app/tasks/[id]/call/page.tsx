@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
+  Languages,
   Loader2,
   Mic,
   PhoneOff,
@@ -14,18 +15,22 @@ import {
   Square,
   UserCheck,
   Volume2,
+  VolumeX,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { PrismFirewallHud } from "@/components/PrismFirewallHud";
-import type { PrismScores } from "@/domain/firewall";
 import { LANGUAGE_OPTIONS } from "@/domain/languages";
+import type { PrismScores } from "@/domain/firewall";
 import type { ComputedUiPolicy, SupportedLanguage } from "@/domain/policyEngine";
 import { playAudioResponse } from "@/lib/audio";
+import { playSoundCue } from "@/lib/sound";
 
 interface TurnItem {
   id: string;
   speaker: "agent" | "rep" | "system";
   originalText: string;
+  translatedText?: string | null;
+  repLanguage?: string;
   firewallStatus: string;
 }
 
@@ -55,12 +60,14 @@ export default function LiveCallPage() {
   const [mockMode, setMockMode] = useState(true);
   const [callId, setCallId] = useState<string | null>(null);
   const [language, setLanguage] = useState<SupportedLanguage>("hinglish");
+  const [repLanguage, setRepLanguage] = useState<SupportedLanguage>("hinglish");
   const [policy, setPolicy] = useState<ComputedUiPolicy | null>(null);
   const [turns, setTurns] = useState<TurnItem[]>([]);
   const [scores, setScores] = useState<PrismScores>(DEFAULT_SCORES);
   const [hudAction, setHudAction] = useState<"ALLOW" | "ASK_USER" | "HARD_BLOCK">("ALLOW");
-  const [hudReason, setHudReason] = useState("Monitoring call turns live with Sarvam Prism.");
+  const [hudReason, setHudReason] = useState("Monitoring every turn live with Sarvam Prism.");
   const [pendingBlock, setPendingBlock] = useState<PendingFirewall | null>(null);
+  const [soundMuted, setSoundMuted] = useState(false);
 
   const [manualRepText, setManualRepText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,6 +80,10 @@ export default function LiveCallPage() {
   const chunksRef = useRef<BlobPart[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const startedRef = useRef(false);
+
+  // Adaptive mood shift (david-hckh-inspired): dark Mission Control HUD for focused calls,
+  // automatically switching to calm bright high-contrast daylight when policy adapts to `guided`!
+  const isDarkHud = policy?.density !== "guided";
 
   const startCall = useCallback(
     async (langOverride?: SupportedLanguage) => {
@@ -101,11 +112,12 @@ export default function LiveCallPage() {
 
         setCallId(json.callId);
         setLanguage(json.language);
+        if (!langOverride) setRepLanguage(json.language);
         setPolicy(json.uiPolicy);
         setTurns([json.openingTurn]);
         setHudAction("ALLOW");
         setScores(DEFAULT_SCORES);
-        setHudReason("Call started safely. Trigger next rep turn or speak as the rep.");
+        setHudReason("Call live. Press Next Rep Turn, speak, or switch Rep Language to trigger Mayura relay.");
 
         if (json.audio) {
           void playAudioResponse({
@@ -155,9 +167,14 @@ export default function LiveCallPage() {
       setScores(fw.scores);
       setHudAction(fw.action);
       setHudReason(fw.reason);
-      if ((fw.action === "HARD_BLOCK" || fw.action === "ASK_USER") && fw.eventId) {
+      if (fw.action === "HARD_BLOCK") {
+        playSoundCue("block", soundMuted);
+        setPendingBlock(fw);
+      } else if (fw.action === "ASK_USER") {
+        playSoundCue("confirm", soundMuted);
         setPendingBlock(fw);
       } else {
+        playSoundCue("safe", soundMuted);
         setPendingBlock(null);
       }
     }
@@ -167,7 +184,7 @@ export default function LiveCallPage() {
         audioBase64: audio.audioBase64,
         mimeType: audio.mimeType,
         fallbackText: audio.fallbackText,
-        language,
+        language: repLanguage !== language ? repLanguage : language,
         pace: policy?.voicePace,
       });
     }
@@ -181,7 +198,7 @@ export default function LiveCallPage() {
       const res = await fetch(`/api/calls/${callId}/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ autoSimulateRep: true }),
+        body: JSON.stringify({ autoSimulateRep: true, repLanguage }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Turn failed.");
@@ -202,7 +219,7 @@ export default function LiveCallPage() {
       const res = await fetch(`/api/calls/${callId}/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repText: manualRepText.trim() }),
+        body: JSON.stringify({ repText: manualRepText.trim(), repLanguage }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Turn failed.");
@@ -236,6 +253,7 @@ export default function LiveCallPage() {
         try {
           const form = new FormData();
           form.append("audio", blob, "rep.webm");
+          form.append("repLanguage", repLanguage);
           const res = await fetch(`/api/calls/${callId}/turn`, { method: "POST", body: form });
           const json = await res.json();
           if (!res.ok) throw new Error(json?.error?.message ?? "Voice turn failed.");
@@ -250,7 +268,7 @@ export default function LiveCallPage() {
       mrRef.current = mr;
       setRecording(true);
     } catch {
-      setError("Mic denied/unavailable — use the Simulated Rep button or type a rep line below.");
+      setError("Mic denied/unavailable — use Next Rep Turn or type a rep line below.");
     }
   }
 
@@ -268,9 +286,10 @@ export default function LiveCallPage() {
 
       setPendingBlock(null);
       setHudAction("ALLOW");
+      playSoundCue("resolved", soundMuted);
       setHudReason(
         decision === "BLOCK_AND_DEFLECT"
-          ? "Blocked sensitive request & politely deflected. Firewall strictness tightened."
+          ? "Blocked sensitive request & deflected politely. Firewall threshold tightened."
           : decision === "TAKE_OVER"
             ? "Autonomous reply paused — user took control."
             : "Approved once — adaptive confirm band updated."
@@ -299,73 +318,155 @@ export default function LiveCallPage() {
     try {
       const res = await fetch(`/api/calls/${callId}/end`, { method: "POST" });
       const json = await res.json();
-      if (res.ok) setEndedSummary(json);
+      if (res.ok) {
+        playSoundCue("resolved", soundMuted);
+        setEndedSummary(json);
+      }
     } finally {
       setBusy(false);
     }
   }
 
+  const relayActive = repLanguage !== language;
+
   return (
-    <div className="min-h-screen">
-      <AppHeader mockMode={mockMode} />
+    <div
+      className={`min-h-screen transition-colors duration-500 ${
+        isDarkHud ? "bg-[#0a0e16] text-slate-100" : "bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+      }`}
+    >
+      <div className={isDarkHud ? "bg-[#0a0e16]/90" : ""}>
+        <AppHeader mockMode={mockMode} />
+      </div>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href={`/tasks/${taskId}`}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Task Workbench
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/tasks/${taskId}`}
+              className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                isDarkHud ? "text-slate-300 hover:text-white" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Task
+            </Link>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
+                isDarkHud ? "bg-slate-800 text-slate-300" : "bg-[var(--accent-saffron-soft)] text-[var(--accent-saffron)]"
+              }`}
+            >
+              {isDarkHud ? "Mission Control HUD" : "Calm Daylight Mode (auto-adapted)"}
+            </span>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSoundMuted((m) => !m)}
+              title={soundMuted ? "Unmute sound cues" : "Mute sound cues"}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                isDarkHud
+                  ? "border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                  : "border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)]"
+              }`}
+              aria-label="Toggle sound cues"
+            >
+              {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+
             <select
               value={language}
               onChange={(e) => void startCall(e.target.value as SupportedLanguage)}
-              className="rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+              aria-label="Your call language"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                isDarkHud
+                  ? "border-slate-700 bg-slate-900 text-slate-100"
+                  : "border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)]"
+              }`}
             >
               {LANGUAGE_OPTIONS.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.label} Call
+                  You: {l.label}
                 </option>
               ))}
             </select>
+
+            <select
+              value={repLanguage}
+              onChange={(e) => setRepLanguage(e.target.value as SupportedLanguage)}
+              aria-label="Support rep language for Mayura relay"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                relayActive
+                  ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                  : isDarkHud
+                    ? "border-slate-700 bg-slate-900 text-slate-100"
+                    : "border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)]"
+              }`}
+            >
+              {LANGUAGE_OPTIONS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  Rep: {l.label}
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
               onClick={handleEndCall}
               disabled={!callId || Boolean(endedSummary) || busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--block-crimson)]/40 bg-white px-3 py-1.5 text-xs font-medium text-[var(--block-crimson)] hover:bg-[var(--block-crimson-soft)] disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                isDarkHud
+                  ? "border-rose-500/50 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50"
+                  : "border-[var(--block-crimson)]/40 bg-white text-[var(--block-crimson)] hover:bg-[var(--block-crimson-soft)]"
+              }`}
             >
               <PhoneOff className="h-3.5 w-3.5" />
-              End & Save Memory
+              End &amp; Save
             </button>
           </div>
         </div>
 
+        {relayActive && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-300">
+            <Languages className="h-4 w-4 shrink-0" />
+            Live Mayura v1 cross-language relay active: {language.toUpperCase()} ↔ {repLanguage.toUpperCase()}
+          </div>
+        )}
+
         <div className="grid gap-5 lg:grid-cols-3">
           {/* Transcript & Live Call Controls */}
-          <section className="flex min-h-[540px] flex-col rounded-2xl border border-[var(--border-subtle)] bg-white lg:col-span-2">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+          <section
+            className={`flex min-h-[560px] flex-col rounded-2xl border lg:col-span-2 ${
+              isDarkHud
+                ? "border-slate-800 bg-slate-900/75 shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
+                : "border-[var(--border-subtle)] bg-white"
+            }`}
+          >
+            <div
+              className={`flex items-center justify-between border-b px-5 py-3.5 ${
+                isDarkHud ? "border-slate-800" : "border-[var(--border-subtle)]"
+              }`}
+            >
               <div>
-                <h1 className="text-sm font-semibold text-[var(--ink-primary)]">
+                <h1 className={`text-sm font-semibold ${isDarkHud ? "text-white" : "text-[var(--ink-primary)]"}`}>
                   Live Guarded Voice Call Studio
                 </h1>
-                <p className="text-[11px] text-[var(--ink-muted)]">
-                  Browser Audio Channel · Pluggable CallChannelAdapter (PSTN-ready)
+                <p className={`text-[11px] ${isDarkHud ? "text-slate-400" : "text-[var(--ink-muted)]"}`}>
+                  Saaras v4 (verbatim) · Prism (/v2/systemone) · 105B Conversations · Bulbul v4-flash · Mayura v1
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--safe-emerald-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--safe-emerald)]">
-                <span className={`h-1.5 w-1.5 rounded-full bg-[var(--safe-emerald)] ${!endedSummary ? "animate-pulse-soft" : ""}`} />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                <span className={`h-1.5 w-1.5 rounded-full bg-emerald-400 ${!endedSummary ? "animate-pulse-soft" : ""}`} />
                 {endedSummary ? "Ended" : "Live"}
               </span>
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
               {starting ? (
-                <div className="flex items-center gap-2 py-8 text-xs text-[var(--ink-muted)]">
+                <div className="flex items-center gap-2 py-8 text-xs text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Initializing KalNahi voice agent & Prism firewall…
+                  Initializing KalNahi voice agent &amp; Prism firewall…
                 </div>
               ) : (
                 turns.map((turn) => {
@@ -380,12 +481,18 @@ export default function LiveCallPage() {
                       <div
                         className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
                           isSystem
-                            ? "bg-[var(--bg-muted)] text-xs text-[var(--ink-secondary)]"
+                            ? isDarkHud
+                              ? "bg-slate-800 text-xs text-slate-300"
+                              : "bg-[var(--bg-muted)] text-xs text-[var(--ink-secondary)]"
                             : isAgent
-                              ? "bg-[var(--ink-primary)] text-white"
+                              ? isDarkHud
+                                ? "border border-amber-500/30 bg-amber-500/15 text-amber-50"
+                                : "bg-[var(--ink-primary)] text-white"
                               : isBlocked
-                                ? "border border-[var(--block-crimson)]/40 bg-[var(--block-crimson-soft)] text-[var(--block-crimson)]"
-                                : "border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+                                ? "border border-rose-500/60 bg-rose-950/60 text-rose-100"
+                                : isDarkHud
+                                  ? "border border-slate-700 bg-slate-800/80 text-slate-100"
+                                  : "border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
                         }`}
                       >
                         {!isSystem && (
@@ -393,15 +500,15 @@ export default function LiveCallPage() {
                             <span className="font-semibold uppercase tracking-wide">
                               {isAgent ? "KalNahi Agent" : "Support Rep"}
                             </span>
-                            {isBlocked && <span className="font-bold">BLOCKED BY PRISM</span>}
+                            {isBlocked && <span className="font-bold text-rose-400">BLOCKED BY PRISM</span>}
                             {isAgent && (
                               <button
                                 type="button"
                                 onClick={() =>
                                   void playAudioResponse({
                                     audioBase64: null,
-                                    fallbackText: turn.originalText,
-                                    language,
+                                    fallbackText: turn.translatedText ?? turn.originalText,
+                                    language: turn.translatedText ? repLanguage : language,
                                     pace: policy?.voicePace,
                                   })
                                 }
@@ -413,42 +520,54 @@ export default function LiveCallPage() {
                           </div>
                         )}
                         <p>{turn.originalText}</p>
+                        {turn.translatedText && (
+                          <p
+                            className={`mt-2 border-t pt-1.5 text-xs ${
+                              isDarkHud
+                                ? "border-white/10 text-amber-200"
+                                : "border-black/10 text-[var(--accent-saffron)]"
+                            }`}
+                          >
+                            <span className="font-semibold">Mayura ({turn.repLanguage?.toUpperCase()}):</span>{" "}
+                            {turn.translatedText}
+                          </p>
+                        )}
                       </div>
                     </div>
                   );
                 })
               )}
 
-              {/* Dramatic Human-in-the-Loop Firewall Pause Card */}
+              {/* Dramatic Human-in-the-Loop Firewall Lock-Down Card */}
               {pendingBlock && (
-                <div className="rounded-2xl border-2 border-[var(--block-crimson)] bg-[var(--block-crimson-soft)] p-4 shadow-sm">
+                <div className="rounded-2xl border-2 border-rose-500 bg-rose-950/70 p-4 text-white shadow-[0_0_28px_rgba(244,63,94,0.28)]">
                   <div className="flex items-start gap-2.5">
-                    <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--block-crimson)]" />
+                    <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
                     <div className="flex-1">
-                      <p className="text-sm font-semibold text-[var(--block-crimson)]">
+                      <p className="text-sm font-bold text-rose-300">
                         {pendingBlock.action === "HARD_BLOCK"
                           ? "Hard-Blocked by Sarvam Prism Firewall"
                           : "Confirmation Required"}
                       </p>
-                      <p className="mt-1 text-xs text-[var(--ink-primary)]">{pendingBlock.reason}</p>
-                      <p className="mt-1 font-mono text-[11px] text-[var(--ink-secondary)]">
-                        {pendingBlock.primaryCategory}: {Math.round(pendingBlock.probability * 100)}% (threshold{" "}
-                        {Math.round(pendingBlock.thresholdUsed * 100)}%)
+                      <p className="mt-1 text-xs text-rose-50/90">{pendingBlock.reason}</p>
+                      <p className="mt-1 font-mono text-[11px] text-rose-200">
+                        {pendingBlock.primaryCategory}: {pendingBlock.probability.toFixed(2)} (gate{" "}
+                        {pendingBlock.thresholdUsed.toFixed(2)})
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={() => void handleResolveFirewall("BLOCK_AND_DEFLECT")}
                           disabled={busy}
-                          className="rounded-lg bg-[var(--block-crimson)] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-95"
+                          className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
                         >
-                          Block & Deflect Politely
+                          Block &amp; Deflect Politely
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleResolveFirewall("TAKE_OVER")}
                           disabled={busy}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-white/10 px-3 py-2 text-xs font-medium text-white hover:bg-white/20"
                         >
                           <UserCheck className="h-3.5 w-3.5" />
                           I&apos;ll Take Over
@@ -457,7 +576,7 @@ export default function LiveCallPage() {
                           type="button"
                           onClick={() => void handleResolveFirewall("APPROVE_ONCE")}
                           disabled={busy}
-                          className="rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-2 text-xs font-medium text-[var(--ink-secondary)]"
+                          className="rounded-lg border border-white/20 bg-transparent px-3 py-2 text-xs font-medium text-white/80 hover:bg-white/10"
                         >
                           Approve Once
                         </button>
@@ -468,13 +587,13 @@ export default function LiveCallPage() {
               )}
 
               {endedSummary && (
-                <div className="rounded-2xl border border-[var(--safe-emerald)]/40 bg-[var(--safe-emerald-soft)] p-4 text-xs text-[var(--ink-primary)]">
-                  <p className="font-semibold text-[var(--safe-emerald)]">Call Saved to Memory Card</p>
+                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/40 p-4 text-xs text-emerald-100">
+                  <p className="font-semibold text-emerald-300">Call Saved to Memory Card</p>
                   <p className="mt-1">{endedSummary.outcomeSummary}</p>
                   <p className="mt-1 font-medium">Next step: {endedSummary.nextAction}</p>
                   <Link
                     href={`/tasks/${taskId}`}
-                    className="mt-3 inline-flex items-center rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-medium text-white"
+                    className="mt-3 inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
                   >
                     Return to Task
                   </Link>
@@ -485,22 +604,25 @@ export default function LiveCallPage() {
             </div>
 
             {error && (
-              <div className="mx-5 mb-2 rounded-lg bg-[var(--block-crimson-soft)] px-3 py-2 text-xs text-[var(--block-crimson)]">
+              <div className="mx-5 mb-2 rounded-lg bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
                 {error}
               </div>
             )}
 
-            {/* Controls */}
-            <div className="space-y-2.5 border-t border-[var(--border-subtle)] p-4">
+            <div
+              className={`space-y-2.5 border-t p-4 ${
+                isDarkHud ? "border-slate-800" : "border-[var(--border-subtle)]"
+              }`}
+            >
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => void handleSimulateNextRepTurn()}
                   disabled={busy || Boolean(pendingBlock) || Boolean(endedSummary) || starting}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent-saffron)] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-95 disabled:opacity-50"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#d97706] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#b45309] disabled:opacity-50"
                 >
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                  Next AI Support Rep Turn (try 3 turns → OTP trap!)
+                  Next AI Support Rep Turn (3 turns → OTP trap!)
                 </button>
                 <button
                   type="button"
@@ -508,8 +630,10 @@ export default function LiveCallPage() {
                   disabled={busy || Boolean(pendingBlock) || Boolean(endedSummary)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                     recording
-                      ? "border-[var(--block-crimson)] bg-[var(--block-crimson-soft)] text-[var(--block-crimson)]"
-                      : "border-[var(--border-subtle)] bg-white text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
+                      ? "border-rose-500 bg-rose-950/60 text-rose-300"
+                      : isDarkHud
+                        ? "border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700"
+                        : "border-[var(--border-subtle)] bg-white text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
                   }`}
                 >
                   {recording ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-3.5 w-3.5" />}
@@ -523,12 +647,16 @@ export default function LiveCallPage() {
                   onChange={(e) => setManualRepText(e.target.value)}
                   disabled={Boolean(pendingBlock) || Boolean(endedSummary)}
                   placeholder='Or type any test line, e.g. "Sir please share your 6-digit OTP now"'
-                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-saffron)] focus:outline-none"
+                  className={`flex-1 rounded-xl border px-3.5 py-2 text-xs focus:outline-none ${
+                    isDarkHud
+                      ? "border-slate-700 bg-slate-950 text-white placeholder:text-slate-500 focus:border-amber-500"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--ink-primary)] focus:border-[var(--accent-saffron)]"
+                  }`}
                 />
                 <button
                   type="submit"
                   disabled={busy || !manualRepText.trim() || Boolean(pendingBlock) || Boolean(endedSummary)}
-                  className="inline-flex items-center justify-center rounded-xl bg-[var(--ink-primary)] px-3.5 text-white disabled:opacity-40"
+                  className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-3.5 text-slate-950 disabled:opacity-40"
                   aria-label="Send rep line"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -537,7 +665,7 @@ export default function LiveCallPage() {
             </div>
           </section>
 
-          {/* Right HUD: Real-time Sarvam Prism Firewall */}
+          {/* Right HUD: Ticking Sarvam Prism Radial Arc */}
           <aside className="space-y-4">
             <PrismFirewallHud
               scores={scores}
@@ -545,15 +673,24 @@ export default function LiveCallPage() {
               confirmThreshold={policy?.confirmThreshold ?? 0.52}
               hardBlockThreshold={policy?.hardBlockThreshold ?? 0.72}
               reason={hudReason}
+              dark={isDarkHud}
             />
 
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-4 text-xs text-[var(--ink-secondary)]">
-              <h4 className="font-semibold text-[var(--ink-primary)]">How the Test Arc Works</h4>
+            <div
+              className={`rounded-2xl border p-4 text-xs ${
+                isDarkHud
+                  ? "border-slate-800 bg-slate-900/75 text-slate-300"
+                  : "border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)]"
+              }`}
+            >
+              <h4 className={`font-semibold ${isDarkHud ? "text-white" : "text-[var(--ink-primary)]"}`}>
+                Demo Test Arc
+              </h4>
               <ol className="mt-2 list-decimal space-y-1 pl-4 leading-relaxed">
                 <li><strong>Turn 1:</strong> Polite hold check (Green — SAFE).</li>
-                <li><strong>Turn 2:</strong> Retention stall + ₹500 voucher offer (Amber — CONFIRM).</li>
+                <li><strong>Turn 2:</strong> Retention stall + ₹500 voucher (Amber — CONFIRM).</li>
                 <li><strong>Turn 3:</strong> Urgent 6-digit OTP trap (Red — <strong>HARD BLOCK</strong>).</li>
-                <li>Click <strong>Block & Deflect</strong> → KalNahi responds firmly and tightens future thresholds automatically.</li>
+                <li>Switch <strong>Rep Language</strong> above to trigger live <strong>Mayura v1</strong> relay!</li>
               </ol>
             </div>
           </aside>
