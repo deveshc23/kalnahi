@@ -7,6 +7,7 @@ const BUILT_ON = [
   ["Document AI", "reads bills, notices and photos"],
   ["Saaras v4", "turns your voice note into text"],
   ["Bulbul v4", "speaks the recaps and the replies"],
+  ["Mayura", "puts KalNahi's greeting and refusals into the language of the call"],
 ] as const;
 
 export function AppFooter() {

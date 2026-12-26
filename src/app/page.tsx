@@ -19,6 +19,7 @@ export default function WorkspacePage() {
   const [language, setLanguage] = useState<SupportedLanguage>("hinglish");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [note, setNote] = useState<{ tone: "done" | "ask"; text: string } | null>(null);
+  const [newIds, setNewIds] = useState<ReadonlySet<string>>(new Set());
   const tasksRef = useRef<HTMLElement | null>(null);
 
   useAdaptivePolicy(data?.uiPolicy);
@@ -41,15 +42,19 @@ export default function WorkspacePage() {
 
   async function handleCreated(result: IntakeResult) {
     const next = await request<Workspace>("/api/workspace").catch(() => null);
+    setNewIds(new Set(result.tasks.map((t) => t.id)));
     if (next) withTransition(() => setData(next));
     const count = result.tasks.length;
-    setNote({
-      tone: "done",
-      text:
-        count === 1
-          ? "It's ready. The plan, the message and the call are waiting below."
-          : `That was ${count} tasks in one, so KalNahi split them${result.links.length > 0 ? " and kept them linked" : ""}.`,
-    });
+    const outcome =
+      count === 1
+        ? "It's ready. The plan, the message and the call are waiting below."
+        : `That was ${count} tasks in one, so KalNahi split them${result.links.length > 0 ? " and kept them linked" : ""}.`;
+    const heard = result.transcribedText
+      ? next?.mockMode
+        ? ` The demo can't hear you, so it used a sample note: "${result.transcribedText}"`
+        : ` KalNahi heard: "${result.transcribedText}"`
+      : "";
+    setNote({ tone: "done", text: outcome + heard });
     tasksRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -76,11 +81,11 @@ export default function WorkspacePage() {
 
       <main>
         <section className="bg-board" aria-labelledby="promise">
-          <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-7 px-4 py-8 sm:px-6 lg:grid-cols-[5fr_7fr] lg:items-center lg:py-12">
+          <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-7 px-4 py-8 sm:px-6 lg:grid-cols-[5fr_7fr] lg:items-center lg:py-10">
             <div>
-              <TomorrowToday language={language} direction="stack" className="hidden h-[19rem] w-full lg:block" />
+              <TomorrowToday language={language} direction="stack" className="hidden h-[16.5rem] w-full lg:block" />
               <TomorrowToday language={language} direction="row" className="h-24 w-full sm:h-32 lg:hidden" />
-              <h1 id="promise" className="mt-6 text-2xl lg:mt-8">
+              <h1 id="promise" className="mt-6 text-2xl">
                 Not tomorrow. Today.
               </h1>
               <p className="mt-2 max-w-[34ch] text-lg">
@@ -139,7 +144,7 @@ export default function WorkspacePage() {
                 </button>
               </div>
             ) : (
-              <TaskBoard data={data} onSilent={(text) => setNote({ tone: "ask", text })} />
+              <TaskBoard data={data} newIds={newIds} onSilent={(text) => setNote({ tone: "ask", text })} />
             )}
           </div>
 

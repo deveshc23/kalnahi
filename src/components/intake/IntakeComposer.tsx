@@ -28,6 +28,8 @@ const STARTERS = [
 ];
 
 export interface IntakeResult {
+  /** What a voice note was heard as. */
+  transcribedText: string | null;
   tasks: Array<{ id: string; title: string }>;
   links: Array<{ id: string }>;
 }
@@ -112,7 +114,7 @@ export function IntakeComposer({ language, onLanguageChange, mockMode, onCreated
           <label htmlFor="intake" className="block pt-1 text-xl font-bold sm:text-2xl">
             What have you been putting off?
           </label>
-          <LanguageSelect value={language} onChange={onLanguageChange} label="Your language" className="shrink-0" />
+          <LanguageSelect value={language} onChange={onLanguageChange} label="Your language" className="shrink-0 max-sm:hidden" />
         </div>
         <textarea
           id="intake"
@@ -123,9 +125,9 @@ export function IntakeComposer({ language, onLanguageChange, mockMode, onCreated
           maxLength={4000}
           disabled={Boolean(stages)}
           placeholder={
-            language === "en"
-              ? "My ₹2,450 Swiggy refund is 10 days late, and I need to move Friday's dentist to Monday."
-              : "Swiggy ka ₹2,450 refund 10 din se atka hai, aur Friday ka dentist Monday karna hai."
+            language === "hinglish" || language === "hi"
+              ? "Swiggy ka ₹2,450 refund 10 din se atka hai, aur Friday ka dentist Monday karna hai."
+              : "My ₹2,450 Swiggy refund is 10 days late, and I need to move Friday's dentist to Monday."
           }
           className="mt-4 block w-full resize-none rounded-md bg-wash px-4 py-3 text-lg placeholder:text-ink-3 disabled:opacity-60"
         />
@@ -200,7 +202,8 @@ export function IntakeComposer({ language, onLanguageChange, mockMode, onCreated
               <Paperclip className="size-5" aria-hidden="true" />
               Add a bill
             </button>
-            <button type="submit" className={button("primary", "md", "ml-auto px-6 max-sm:w-full")}>
+            <LanguageSelect value={language} onChange={onLanguageChange} label="Your language" className="sm:hidden" />
+            <button type="submit" className={button("primary", "md", "ml-auto px-6 max-sm:flex-1")}>
               Start today
             </button>
           </div>

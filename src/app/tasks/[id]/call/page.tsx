@@ -16,7 +16,7 @@ import { LanguageSelect } from "@/components/ui/LanguageSelect";
 import { Notice } from "@/components/ui/Notice";
 import { LANGUAGE_NAMES, type SupportedLanguage } from "@/domain/languages";
 import { useAdaptivePolicy } from "@/hooks/useAdaptivePolicy";
-import { useLiveCall, type CallTurn } from "@/hooks/useLiveCall";
+import { useLiveCall, type CallTurn, type RepMode } from "@/hooks/useLiveCall";
 import { formatClock } from "@/hooks/useRecorder";
 import { request } from "@/lib/api";
 import { formatInr } from "@/lib/utils";
@@ -206,10 +206,8 @@ export default function CallPage() {
                 />
               )}
 
-              {mockMode && !call.outcome && !SCRIPTED_LANGUAGES.includes(call.language) && (
-                <p className="mt-3 text-sm text-ink-2">
-                  This is a scripted demo, so both sides speak Hinglish here. Live calls use {LANGUAGE_NAMES[call.language]}.
-                </p>
+              {mockMode && !call.outcome && !call.pending && demoNote(call.mode, call.language) && (
+                <p className="mt-3 text-sm text-ink-2">{demoNote(call.mode, call.language)}</p>
               )}
             </div>
           </div>
@@ -217,6 +215,13 @@ export default function CallPage() {
       </main>
     </div>
   );
+}
+
+/** What the scripted demo can't do, said where it matters. */
+function demoNote(mode: RepMode, language: SupportedLanguage): string | null {
+  if (mode === "human_mic") return "The demo can't hear you, so the microphone uses a sample line. Typed lines are checked for real.";
+  if (SCRIPTED_LANGUAGES.includes(language)) return null;
+  return `The demo is scripted in Hinglish. Live calls use ${LANGUAGE_NAMES[language]}.`;
 }
 
 function summarise(turns: CallTurn[]): string {

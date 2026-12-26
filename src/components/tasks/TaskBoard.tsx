@@ -6,11 +6,19 @@ import { cn } from "@/lib/utils";
 import { TaskCard } from "./TaskCard";
 import { parseJson, type Task, type Workspace } from "./types";
 
+interface TaskBoardProps {
+  data: Workspace;
+  /** Tasks made just now. They come first, so the answer to "Start today" is the first thing you see. */
+  newIds: ReadonlySet<string>;
+  onSilent: (message: string) => void;
+}
+
 /** Tasks from the same problem share one unbroken line; unrelated tasks each get their own. */
-export function TaskBoard({ data, onSilent }: { data: Workspace; onSilent: (message: string) => void }) {
+export function TaskBoard({ data, newIds, onSilent }: TaskBoardProps) {
   const open = data.tasks.filter((t) => t.status !== "done");
   const finished = data.tasks.filter((t) => t.status === "done");
-  const groups = groupLinkedTasks(open, data.links);
+  const isNew = (group: Task[]) => group.some((t) => newIds.has(t.id));
+  const groups = groupLinkedTasks(open, data.links).sort((a, b) => Number(isNew(b)) - Number(isNew(a)));
   const memories = new Map(data.memoryCards.map((m) => [m.taskId, m]));
   const { density } = data.uiPolicy;
   const guided = density === "guided";
@@ -23,9 +31,13 @@ export function TaskBoard({ data, onSilent }: { data: Workspace; onSilent: (mess
             key={group.map((t) => t.id).join()}
             className={cn("flex flex-col", !guided && group.length === 2 && "md:col-span-2", !guided && group.length > 2 && "md:col-span-2 lg:col-span-3")}
           >
-            <p className={cn("mb-2 text-ink-2", group.length === 1 && "max-md:hidden", guided && group.length === 1 && "hidden")}>
-              {group.length > 1 ? <strong className="font-semibold text-ink">Linked. </strong> : <span aria-hidden="true">&nbsp;</span>}
-              {group.length > 1 && linkNote(group, data)}
+            <p className={cn("mb-2 min-h-7 text-ink-2", group.length === 1 && !isNew(group) && (guided ? "hidden" : "max-md:hidden"))}>
+              {isNew(group) && <strong className="mr-2 font-bold text-ink">Just added.</strong>}
+              {group.length > 1 && (
+                <>
+                  <strong className="font-semibold text-ink">Linked.</strong> {linkNote(group, data)}
+                </>
+              )}
             </p>
             <div
               className={cn(
