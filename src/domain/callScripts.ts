@@ -4,7 +4,8 @@ import type { SupportedLanguage, TaskCategory } from "./policyEngine";
 
 /**
  * Fixed lines KalNahi says itself: the opening, and the refusals that must never depend on a model.
- * Hindi, English and Hinglish are written here; other languages use the Hinglish line.
+ * Written in Hindi, English and Hinglish. For other languages this returns the Hinglish line,
+ * which `fixedLine` replaces with a Mayura translation when it can.
  */
 type ScriptLanguage = "hi" | "en" | "hinglish";
 
@@ -16,7 +17,6 @@ export function buildGreeting(input: {
   language: SupportedLanguage;
   referenceId: string | null;
   amountInr: number | null;
-  vendorName?: string | null;
 }): string {
   const amount = input.amountInr ? `, ${formatInr(input.amountInr)}` : "";
   const ref = input.referenceId;

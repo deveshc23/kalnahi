@@ -8,6 +8,7 @@ import { LanguageCodeSchema } from "@/domain/languages";
 import { getPolicyWeights } from "@/db/repositories";
 import { computeUiPolicy, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
+import { fixedLine } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
@@ -51,12 +52,13 @@ export async function POST(req: Request) {
       endedAt: null,
     });
 
-    const greeting = buildGreeting({
+    const sarvam = getSarvamAdapters();
+    const greeting = await fixedLine(
+      sarvam.translate,
       language,
-      referenceId: task.referenceId,
-      amountInr: task.amountInr,
-      vendorName: task.vendorName,
-    });
+      (spoken) => buildGreeting({ language: spoken, referenceId: task.referenceId, amountInr: task.amountInr }),
+      [task.referenceId]
+    );
 
     const openingTurn = {
       id: newId("trn"),
@@ -80,7 +82,7 @@ export async function POST(req: Request) {
     await db.insert(callTurns).values(openingTurn);
     await db.update(tasks).set({ status: "in_progress", updatedAt: ts }).where(eq(tasks.id, task.id));
 
-    const synth = await getSarvamAdapters().speech.synthesize({
+    const synth = await sarvam.speech.synthesize({
       text: greeting,
       language,
       pace: policy.voicePace,

@@ -176,7 +176,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     summaryLanguage: "hinglish",
     ocrConfidence: 0.92,
     redFlagsJson: JSON.stringify([
-      "Consumables Pack B (₹2,200) is charged on page 1 and again on page 2.",
+      "Consumables Pack B (₹2,200) is on line 4 and again on line 9.",
       "The insurance claim has to go in within 48 hours.",
     ]),
     createdAt: ts,

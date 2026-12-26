@@ -8,6 +8,7 @@ import { buildRefusal } from "@/domain/callScripts";
 import type { FirewallRiskCategory } from "@/domain/firewall";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
+import { fixedLine } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
@@ -73,12 +74,15 @@ export async function POST(
     let audio = null;
 
     if (decision === "BLOCK_AND_DEFLECT") {
-      const deflectionText = buildRefusal({
-        language: lang,
-        riskCategory: ev.riskCategory as FirewallRiskCategory,
-        taskCategory: (task?.category as TaskCategory) ?? "general",
-        amountInr: task?.amountInr ?? null,
-      });
+      const sarvam = getSarvamAdapters();
+      const deflectionText = await fixedLine(sarvam.translate, lang, (spoken) =>
+        buildRefusal({
+          language: spoken,
+          riskCategory: ev.riskCategory as FirewallRiskCategory,
+          taskCategory: (task?.category as TaskCategory) ?? "general",
+          amountInr: task?.amountInr ?? null,
+        })
+      );
 
       agentTurn = {
         id: newId("trn"),
@@ -101,7 +105,7 @@ export async function POST(
       };
       await db.insert(callTurns).values(agentTurn);
 
-      const synth = await getSarvamAdapters().speech.synthesize({
+      const synth = await sarvam.speech.synthesize({
         text: deflectionText,
         language: lang,
         pace: policy.voicePace,

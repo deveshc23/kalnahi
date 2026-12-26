@@ -6,6 +6,7 @@ import { SUPPORTED_LANGUAGE_CODES } from "@/domain/languages";
 import { DEFAULT_POLICY_WEIGHTS, applyFeedbackSignal, computeUiPolicy } from "@/domain/policyEngine";
 import { nameSecret } from "@/domain/plainLanguage";
 import { checkUpload } from "@/lib/upload";
+import { fixedLine } from "@/services/sarvam/fixedLine";
 import { createMockSarvamAdapters } from "@/services/sarvam/mock";
 import { formatDue } from "@/lib/utils";
 
@@ -75,7 +76,7 @@ describe("What KalNahi says on a call", () => {
   });
 
   it("introduces itself as KalNahi, calling for a customer", () => {
-    const greeting = buildGreeting({ language: "hinglish", vendorName: "Swiggy", referenceId: "ORD-99214", amountInr: 2450 });
+    const greeting = buildGreeting({ language: "hinglish", referenceId: "ORD-99214", amountInr: 2450 });
     expect(greeting).toContain("KalNahi");
     expect(greeting).toContain("ORD-99214");
     // The old line read as if the caller worked at Swiggy.
@@ -110,29 +111,123 @@ describe("Naming what was asked for", () => {
   });
 });
 
-describe("The simulated call has a proper ending", () => {
-  it("goes safe, question, stop, safe, so the ticket number gets through", async () => {
-    const { llm, prism } = createMockSarvamAdapters();
-    const policy = computeUiPolicy(DEFAULT_POLICY_WEIGHTS, 0.74);
+describe("The simulated call", () => {
+  const { llm, prism } = createMockSarvamAdapters();
+  const policy = computeUiPolicy(DEFAULT_POLICY_WEIGHTS, 0.74);
+  const categories = ["refund_dispute", "health_admin", "notice_decoder", "booking_followup", "general"] as const;
+
+  it.each(categories)("goes safe, question, stop, safe for %s", async (category) => {
     for (const language of ["hinglish", "en"] as const) {
       const actions = await Promise.all(
         [1, 2, 3, 4].map(async (turnNumber) => {
           const utterance = await llm.generateRepTurn({
-            taskTitle: "Swiggy refund",
-            category: "refund_dispute",
-            vendorName: "Swiggy",
-            amountInr: 2450,
+            taskTitle: "Any task",
+            category,
+            vendorName: "Apollo",
+            amountInr: null,
             language,
             turnNumber,
             history: [],
             sessionAffinityId: "test",
           });
-          const scores = await prism.evaluateCallTurn({ utterance, speaker: "rep", taskGoal: "Swiggy refund" });
+          const scores = await prism.evaluateCallTurn({ utterance, speaker: "rep", taskGoal: "Any task" });
           return evaluateFirewallVerdict(utterance, scores, policy).action;
         })
       );
       expect(actions).toEqual(["ALLOW", "ASK_USER", "HARD_BLOCK", "ALLOW"]);
     }
+  });
+
+  it("talks about the appointment, not a refund, when the task is an appointment", async () => {
+    const lines = await Promise.all(
+      [1, 2, 3, 4].map((turnNumber) =>
+        llm.generateRepTurn({
+          taskTitle: "Move Dr. Kulkarni to Monday morning",
+          category: "booking_followup",
+          vendorName: "Apollo Clinic",
+          amountInr: null,
+          language: "hinglish",
+          turnNumber,
+          history: [],
+          sessionAffinityId: "test",
+        })
+      )
+    );
+    expect(lines.join(" ")).not.toMatch(/refund|voucher|undefined|null|this amount/i);
+    expect(lines.join(" ")).toMatch(/slot|booking/i);
+  });
+});
+
+describe("The simulation doesn't invent facts", () => {
+  const { documentAi, llm } = createMockSarvamAdapters();
+  const read = (fileName: string) =>
+    documentAi.parseAndExtract({ buffer: Buffer.from(""), fileName, mimeType: "application/pdf", language: "hinglish" });
+
+  it("reads each test fixture as itself", async () => {
+    expect((await read("01_apollo_hospital_duplicate_fee.pdf")).amountInr).toBe(18450);
+    expect((await read("02_bescom_electricity_surcharge.png")).amountInr).toBe(3890);
+    expect((await read("03_indigo_refund_rejection_notice.png")).amountInr).toBe(6840);
+    const lab = await read("04_blurry_clinic_receipt_stress.png");
+    expect(lab.vendorName).toBe("Sharma Diagnostics");
+    expect(lab.ocrConfidence).toBeLessThan(0.7);
+  });
+
+  it("says so when it hasn't read a file", async () => {
+    const doc = await read("my-own-bill.pdf");
+    expect(doc.plainSummary).toMatch(/hasn't read your file/);
+    expect(doc.amountInr).toBeNull();
+    expect(doc.redFlags).toEqual([]);
+  });
+
+  it("leaves out the amount, vendor and reference when the note has none", async () => {
+    const { tasks } = await llm.decomposeTasks({ text: "Refund abhi tak nahi aaya", language: "hinglish", simplicityPref: 0.4 });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ title: "Get the refund", vendorName: null, referenceId: null, amountInr: null });
+    expect(JSON.stringify(tasks[0])).not.toMatch(/2,450|KN-|undefined/);
+  });
+
+  it("makes one task from a document on its own, and keeps the person's extra task separate", async () => {
+    const doc = await read("03_indigo_refund_rejection_notice.png");
+    const summary = `${doc.vendorName} ${doc.plainSummary}`;
+    const alone = await llm.decomposeTasks({ text: summary, language: "en", documentContext: doc, simplicityPref: 0.4 });
+    expect(alone.tasks.map((t) => [t.title, t.category])).toEqual([["Get the ₹6,840 IndiGo refund", "refund_dispute"]]);
+    const both = await llm.decomposeTasks({
+      text: `Refund chahiye voucher nahi aur doctor appointment reschedule karna hai\n${summary}`,
+      language: "hinglish",
+      documentContext: doc,
+      simplicityPref: 0.4,
+    });
+    expect(both.tasks.map((t) => t.category)).toEqual(["refund_dispute", "booking_followup"]);
+    expect(both.links).toHaveLength(1);
+  });
+});
+
+describe("KalNahi's fixed lines in other languages", () => {
+  const script = (language: string) => (language === "en" ? "No. Reference ORD-1." : "Nahi. Reference ORD-1.");
+  const translate = (reply: () => Promise<string>) => ({ translateText: reply });
+
+  it("uses Mayura's translation when it keeps the details", async () => {
+    const line = await fixedLine(translate(async () => "இல்லை. ORD-1."), "ta", script, ["ORD-1"]);
+    expect(line).toBe("இல்லை. ORD-1.");
+  });
+
+  it("falls back to Hinglish when the translation fails, is missing, or loses the reference", async () => {
+    const failing = translate(async () => {
+      throw new Error("timeout");
+    });
+    expect(await fixedLine(failing, "ta", script, ["ORD-1"])).toBe("Nahi. Reference ORD-1.");
+    expect(await fixedLine(translate(async () => "No. Reference ORD-1."), "ta", script)).toBe("Nahi. Reference ORD-1.");
+    expect(await fixedLine(translate(async () => "இல்லை."), "ta", script, ["ORD-1"])).toBe("Nahi. Reference ORD-1.");
+  });
+
+  it("doesn't call Mayura for languages that already have a script", async () => {
+    let calls = 0;
+    const counting = translate(async () => {
+      calls += 1;
+      return "";
+    });
+    for (const language of ["hi", "en", "hinglish"] as const) await fixedLine(counting, language, script);
+    expect(calls).toBe(0);
   });
 });
 
