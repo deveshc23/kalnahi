@@ -151,18 +151,24 @@ export async function POST(req: Request) {
       simplicityPref: weights.simplicityPref,
     });
 
+    // 4. Score stakes via Sarvam Prism. Everything that can fail comes before the first save, so a note is saved whole or not at all.
+    const scored = await Promise.all(
+      decomposition.tasks.map(async (item) => ({
+        item,
+        prismScores: await sarvam.prism.scoreTaskStakes({
+          text: combinedText,
+          category: item.category,
+          hasDocument: Boolean(parsedDoc),
+        }),
+      }))
+    );
+
     const db = getDb();
     const tempToReal = new Map<string, string>();
     const createdTasks = [];
 
-    // 4. Score stakes via Sarvam Prism and persist normalized records
-    for (const item of decomposition.tasks) {
-      const prismScores = await sarvam.prism.scoreTaskStakes({
-        text: combinedText,
-        category: item.category,
-        hasDocument: Boolean(parsedDoc),
-      });
-
+    // 5. Persist normalized records
+    for (const { item, prismScores } of scored) {
       const taskId = newId("tsk");
       tempToReal.set(item.tempKey, taskId);
       const effectiveStakes = Math.max(item.stakesScore, prismScores.stakesScore);
@@ -201,18 +207,20 @@ export async function POST(req: Request) {
         );
       }
 
-      await db.insert(drafts).values({
-        id: newId("drf"),
-        taskId,
-        channel: item.draft.channel,
-        language: languageHint,
-        tone: effectiveStakes >= 0.75 ? "firm" : "balanced",
-        subject: item.draft.subject,
-        body: item.draft.body,
-        originalBody: item.draft.body,
-        wasUserEdited: 0,
-        createdAt: ts,
-      });
+      if (item.draft) {
+        await db.insert(drafts).values({
+          id: newId("drf"),
+          taskId,
+          channel: item.draft.channel,
+          language: languageHint,
+          tone: effectiveStakes >= 0.75 ? "firm" : "balanced",
+          subject: item.draft.subject,
+          body: item.draft.body,
+          originalBody: item.draft.body,
+          wasUserEdited: 0,
+          createdAt: ts,
+        });
+      }
 
       await db.insert(memoryCards).values({
         id: newId("mem"),

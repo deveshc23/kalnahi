@@ -46,14 +46,10 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
         if (language === "hi") {
           return {
             outcomeSummary: `"${taskTitle}" की कॉल पूरी हुई। कोई निजी जानकारी नहीं दी गई। ${number ? `नंबर ${number} मिला है।` : "टिकट नंबर अभी नहीं मिला।"}`,
-            nextAction: number ? "24 घंटे में SMS देख लीजिए। न आए तो फिर कॉल कीजिए।" : "फिर से कॉल करके टिकट नंबर ले लीजिए।",
           };
         }
         return {
           outcomeSummary: `The call about "${taskTitle}" is done and nothing private was shared. ${number ? `They gave the number ${number}.` : "The rep didn't give a ticket number yet."}`,
-          nextAction: number
-            ? "Look for the confirmation SMS within 24 hours. If it doesn't come, call again."
-            : "Call again and ask for a ticket number.",
         };
       },
     },

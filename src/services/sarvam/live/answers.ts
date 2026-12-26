@@ -1,0 +1,143 @@
+import { z } from "zod";
+import type { DraftGenerationResult, ParsedDocumentResult, TaskDecompositionResult } from "../types";
+
+/**
+ * The shapes KalNahi needs back from Sarvam 105B. They are strict about what a page can't do without, such as a
+ * title, a step and a message, and they repair the rest: one odd field shouldn't cost the person the whole plan.
+ */
+
+type Shape<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
+
+const text = z.string().trim().min(1);
+
+/** Models write "null" or "N/A" as often as they leave a field empty. */
+const optionalText = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .transform((v) => (/^(null|none|n\/a|unknown)?$/i.test(v) ? null : v))
+  .nullable()
+  .catch(null);
+
+/** 1899, "1,899" and "₹1,899.00" are all the same amount. */
+const rupees = z
+  .union([z.number(), z.string().transform((v) => Number(v.match(/\d[\d,]*(?:\.\d+)?/)?.[0].replace(/,/g, "") ?? NaN))])
+  .refine((n) => Number.isFinite(n) && n > 0)
+  .nullable()
+  .catch(null);
+
+/** The calendar day only. A time or zone made up by the model could move a deadline to the next day. */
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}/)
+  .transform((v) => new Date(v.slice(0, 10)))
+  .refine((d) => !Number.isNaN(d.getTime()))
+  .transform((d) => d.toISOString())
+  .nullable()
+  .catch(null);
+
+const score = (max: number, fallback: number) =>
+  z.coerce
+    .number()
+    .catch(fallback)
+    .transform((n) => Math.max(0, Math.min(max, n)));
+
+const link = z.object({
+  sourceTempKey: text,
+  targetTempKey: text,
+  relationType: z.enum(["depends_on", "shares_entity", "same_vendor", "follow_up_for"]).catch("shares_entity"),
+  sharedEntity: z.record(z.string()).catch({}),
+});
+
+const message = z.object({ subject: optionalText, body: text });
+
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
+
+const task = z.object({
+  tempKey: z.string().catch(""),
+  title: text,
+  category: z.enum(["refund_dispute", "notice_decoder", "booking_followup", "health_admin", "general"]).catch("general"),
+  priorityScore: score(100, 50).transform(Math.round),
+  stakesScore: score(1, 0.4),
+  dueDate: day,
+  dueWords: optionalText,
+  vendorName: optionalText,
+  referenceId: optionalText,
+  amountInr: rupees,
+  steps: z
+    .array(
+      z.object({
+        title: text,
+        descriptionPlain: z.string().trim().catch(""),
+        stepType: z.enum(["review_doc", "send_draft", "make_call", "confirm_outcome", "reminder"]).catch("review_doc"),
+      })
+    )
+    .min(1),
+  memorySummary: z.string().trim().catch(""),
+  nextAction: z.string().trim().catch(""),
+  spokenScript: z.string().trim().catch(""),
+  /** Some tasks need no message, such as paying a bill. */
+  draft: message
+    .extend({ channel: z.enum(["email", "whatsapp", "formal_letter"]).catch("email") })
+    .nullable()
+    .catch(null),
+});
+
+/**
+ * A plan made from this note and document. Left to itself, 105B gives almost every task a deadline,
+ * so it has to quote the words that name one, and a deadline without real words is dropped.
+ */
+export const planFrom = (source: string): Shape<TaskDecompositionResult> => {
+  const named = (words: string | null) => words !== null && squash(source).includes(squash(words));
+  return z.object({
+    tasks: z
+      .array(
+        task.transform(({ dueWords, ...t }) => {
+          const memorySummary = t.memorySummary || t.title;
+          const nextAction = t.nextAction || (t.steps[0]?.title ?? t.title);
+          return {
+            ...t,
+            dueDate: named(dueWords) ? t.dueDate : null,
+            memorySummary,
+            nextAction,
+            spokenScript: t.spokenScript || `${memorySummary} ${nextAction}`,
+          };
+        })
+      )
+      .min(1)
+      .transform((tasks) => tasks.slice(0, 3)),
+    links: z
+      .array(z.unknown())
+      .catch([])
+      .transform((links) => links.flatMap((l) => link.safeParse(l).data ?? [])),
+  });
+};
+
+export const MESSAGE: Shape<DraftGenerationResult> = message;
+
+export const CALL_SUMMARY: Shape<{ outcomeSummary: string }> = z.object({ outcomeSummary: text });
+
+/** The page prints facts and warnings as text, so a nested list or a missing value is left out. */
+export const DOCUMENT_FACTS: Shape<Omit<ParsedDocumentResult, "rawTextPreview">> = z.object({
+  docType: z.enum(["bill", "notice", "receipt", "medical", "insurance", "general"]).catch("general"),
+  vendorName: optionalText,
+  referenceId: optionalText,
+  amountInr: rupees,
+  dueDate: day,
+  extractedFields: z
+    .record(z.unknown())
+    .catch({})
+    .transform((fields) =>
+      Object.fromEntries(
+        Object.entries(fields).flatMap(([name, value]): Array<[string, string]> => {
+          const shown = optionalText.parse(value);
+          return shown === null ? [] : [[name, shown]];
+        })
+      )
+    ),
+  redFlags: z
+    .array(z.unknown())
+    .catch([])
+    .transform((flags) => flags.flatMap((flag) => text.safeParse(flag).data ?? [])),
+  plainSummary: text,
+  ocrConfidence: score(1, 0),
+});

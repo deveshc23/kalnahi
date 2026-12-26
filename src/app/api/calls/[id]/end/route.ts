@@ -39,6 +39,7 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     });
 
     const ts = nowIso();
+    let nextAction = "";
     await db
       .update(callSessions)
       .set({ status: "ended", outcomeSummary: summary.outcomeSummary, endedAt: ts })
@@ -47,7 +48,7 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     if (task) {
       // The call step is done once the other side has actually spoken.
       const openSteps = await db
-        .select({ id: taskSteps.id, stepType: taskSteps.stepType })
+        .select({ id: taskSteps.id, stepType: taskSteps.stepType, title: taskSteps.title })
         .from(taskSteps)
         .where(and(eq(taskSteps.taskId, task.id), eq(taskSteps.isCompleted, 0)))
         .orderBy(asc(taskSteps.stepOrder));
@@ -55,17 +56,18 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
       if (callStep) {
         await db.update(taskSteps).set({ isCompleted: 1, completedAt: ts }).where(eq(taskSteps.id, callStep.id));
       }
-      const nothingLeft = callStep !== undefined && openSteps.length === 1;
+      const nextStep = openSteps.find((s) => s !== callStep);
+      nextAction = nextStep?.title ?? "Nothing left to do here.";
 
       await db
         .update(tasks)
-        .set({ status: nothingLeft ? "done" : "awaiting_external", updatedAt: ts })
+        .set({ status: nextStep ? "awaiting_external" : "done", updatedAt: ts })
         .where(eq(tasks.id, task.id));
       await db
         .update(memoryCards)
         .set({
           lastSummary: summary.outcomeSummary,
-          nextAction: summary.nextAction,
+          nextAction,
           spokenScript: summary.outcomeSummary,
           updatedAt: ts,
         })
@@ -79,7 +81,7 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
       });
     }
 
-    return NextResponse.json({ ok: true, ...summary });
+    return NextResponse.json({ ok: true, ...summary, nextAction });
   } catch (err) {
     return errorResponse(err);
   }

@@ -99,3 +99,13 @@ Every significant product or technical decision is recorded here with rationale,
 - **Why:** The guaranteed rule only knew the Latin spelling "OTP", so `ओटीपी` or a plain "PIN" depended on the model's score alone.
 - **Trade-Offs:** It stops on any mention, including "never share your OTP". Words with an innocent second meaning need more context: a postal PIN code, आधार ("basis") and பின் ("after") pass.
 - **Reversible?** Yes. The patterns are one table, and each has a test.
+
+---
+
+## ADR-011: 105B Answers Without Thinking First, and Every Answer Is Checked
+- **Status:** Accepted
+- **Decision:** Plans, messages, bill facts and call summaries ask Sarvam 105B with `reasoning_effort: "none"` and `max_tokens: 4000`. `src/services/sarvam/live/answers.ts` checks every answer and repairs small slips, and KalNahi asks once more if an answer can't be used. If that fails too, it says so and saves nothing. It no longer shows a template as if it were a plan.
+- **Why:** Thinking counts towards `max_tokens`. With the old limit of 1,800, three of five answers spent 1,799 tokens on thinking and came back empty. With thinking off, all 56 test answers were complete, most of them within 5 seconds.
+- **Alternatives Considered:** Only raising the limit to 6,000 (2 of 3 answers usable, 9 to 21 seconds); `response_format: json_object` (2 of 3 usable, and one changed the order number); `reasoning_effort: "low"` (0 of 3 usable).
+- **Trade-Offs:** Sarvam's API reference doesn't list `none` for 105B, although it works. If that changes, answers will be cut off again, and `sarvam_answer_unusable` will show up in the logs.
+- **Reversible?** Yes. It is one setting in `askForJson`.

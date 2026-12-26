@@ -1,3 +1,4 @@
+import { ZodError, type z } from "zod";
 import { AppError } from "@/lib/errors";
 import { getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -5,13 +6,9 @@ import { clamp01 } from "@/lib/utils";
 import type { SupportedLanguage } from "@/domain/policyEngine";
 import type { PrismScores } from "@/domain/firewall";
 import { LANGUAGE_NAMES, mapBcp47ToSupportedLanguage } from "@/domain/languages";
-import {
-  LANGUAGE_TO_BCP47,
-  type ParsedDocumentResult,
-  type SarvamAdapterSuite,
-  type TaskDecompositionResult,
-} from "../types";
-import { createMockSarvamAdapters } from "../mock";
+import { LANGUAGE_TO_BCP47, type SarvamAdapterSuite } from "../types";
+import { CALL_SUMMARY, DOCUMENT_FACTS, MESSAGE, planFrom } from "./answers";
+import { documentText, type DocAiResults } from "./documentText";
 
 const DEFAULT_TIMEOUT_MS = 22_000;
 
@@ -74,7 +71,8 @@ async function sarvamFetch<T>(
 }
 
 interface ChatCompletionResponse {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ finish_reason?: string; message?: { content?: string | null } }>;
+  usage?: { completion_tokens_details?: { reasoning_tokens?: number } };
 }
 
 interface PrismResponse {
@@ -94,13 +92,6 @@ interface PrismResponse {
 interface DocAiJobResponse {
   job_id?: string;
   status?: string;
-}
-
-interface DocAiResultResponse {
-  pages?: Array<{ markdown?: string; text?: string }>;
-  markdown?: string;
-  content?: string;
-  data?: Record<string, unknown>;
 }
 
 interface SttResponse {
@@ -142,40 +133,78 @@ function languageForPrompt(language: SupportedLanguage): string {
   return language === "hinglish" ? "Hinglish (Hindi mixed with English, in Latin letters)" : LANGUAGE_NAMES[language];
 }
 
+/** Without this the model thinks it is 2024, and gives every task a deadline that passed long ago. */
+function todayInIndia(): string {
+  const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+  const now = new Date();
+  return `Today is ${day.format(now)} in India (${iso.format(now)}).`;
+}
+
 function mapBcp47ToSupported(code: string | undefined, fallback: SupportedLanguage): SupportedLanguage {
   return mapBcp47ToSupportedLanguage(code, fallback);
 }
 
 export function createLiveSarvamAdapters(): SarvamAdapterSuite {
-  // Used purely as structured fallback ONLY if an LLM outputs malformed JSON once
-  const mockFallbackShape = createMockSarvamAdapters();
-
-  async function chatJson<T>(
-    systemPrompt: string,
-    userPrompt: string,
-    model: "sarvam-105b" | "sarvam-105b-conversations" = "sarvam-105b",
-    sessionAffinityId?: string
-  ): Promise<T> {
-    const res = await sarvamFetch<ChatCompletionResponse>(
-      "/v2/chat/completions",
-      {
+  /**
+   * Asks Sarvam 105B for JSON in a known shape, and once more if the first answer can't be used.
+   * Thinking is off: it counts towards the length of the answer, and half the time it left no room for one.
+   */
+  async function askForJson<T>(input: {
+    system: string;
+    user: string;
+    shape: z.ZodType<T, z.ZodTypeDef, unknown>;
+    /** What to tell the person if both answers are unusable. */
+    problem: string;
+  }): Promise<T> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const res = await sarvamFetch<ChatCompletionResponse>("/v2/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model,
+          model: "sarvam-105b",
           messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
+            { role: "system", content: input.system },
+            { role: "user", content: input.user },
           ],
           temperature: 0.25,
-          max_tokens: 1800,
+          reasoning_effort: "none",
+          max_tokens: 4000,
         }),
-      },
-      { sessionAffinityId }
-    );
-    const content = res.choices?.[0]?.message?.content ?? "";
-    const jsonStr = extractJsonObject(content);
-    return JSON.parse(jsonStr) as T;
+      });
+      const choice = res.choices?.[0];
+      const content = choice?.message?.content ?? "";
+      try {
+        return input.shape.parse(JSON.parse(extractJsonObject(content)));
+      } catch (err) {
+        // Lengths and field names only. The answer itself can hold what the person wrote.
+        logger.warn("sarvam_answer_unusable", {
+          attempt,
+          problem: err instanceof ZodError ? err.issues.map((i) => `${i.path.join(".")} ${i.code}`).join(", ") : "not JSON",
+          finishReason: choice?.finish_reason,
+          length: content.length,
+          thinking: res.usage?.completion_tokens_details?.reasoning_tokens,
+        });
+      }
+    }
+    throw new AppError("SARVAM_UPSTREAM_ERROR", input.problem, 502, true);
+  }
+
+  async function writeMessage(
+    { language, simplicityPref, contextSummary, ...facts }: Parameters<SarvamAdapterSuite["llm"]["generateDraft"]>[0],
+    problem: string
+  ) {
+    return askForJson({
+      system: [
+        "You write clear, respectful, effective Indian consumer/admin messages.",
+        "NEVER include OTPs, PINs, Aadhaar, or card numbers.",
+        `Write it in ${languageForPrompt(language)}. It is sent as it is: use only what you are told, and never write a blank in brackets such as [Your Name].`,
+        'Return STRICT JSON ONLY: { "subject": "string or null", "body": "string" }',
+      ].join("\n"),
+      user: JSON.stringify({ ...facts, keepVerySimple: simplicityPref >= 0.65, contextSummary: contextSummary.slice(0, 800) }),
+      shape: MESSAGE,
+      problem,
+    });
   }
 
   return {
@@ -185,16 +214,22 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
       async decomposeTasks({ text, language, documentContext, simplicityPref }) {
         const system = [
           "You are KalNahi, an India-first everyday task execution planner.",
-          "Split compound/intersecting user problems into 1 to 3 linked executable tasks.",
+          todayInIndia(),
+          "Turn the person's note into 1 to 3 tasks, one for each separate problem. Two companies are two tasks. Several steps with the same company are one task.",
           "Return STRICT JSON ONLY matching:",
-          `{ "tasks": [{ "tempKey": "t_1", "title": "...", "category": "refund_dispute|notice_decoder|booking_followup|health_admin|general", "priorityScore": 0-100, "stakesScore": 0.0-1.0, "dueDate": "ISO or null", "vendorName": "string or null", "referenceId": "string or null", "amountInr": number or null, "steps": [{ "title": "...", "descriptionPlain": "...", "stepType": "review_doc|send_draft|make_call|confirm_outcome|reminder" }], "memorySummary": "...", "nextAction": "...", "spokenScript": "...", "draft": { "channel": "email|whatsapp|formal_letter", "subject": "string or null", "body": "..." } }], "links": [{ "sourceTempKey": "t_1", "targetTempKey": "t_2", "relationType": "depends_on|shares_entity|same_vendor|follow_up_for", "sharedEntity": { "contextNote": "..." } }] }`,
-          `Adapt clarity level (simplicityPref=${simplicityPref.toFixed(2)} — higher means simpler atomic steps and warm plain wording). Respond in language: ${language}.`,
+          `{ "tasks": [{ "tempKey": "t_1", "title": "...", "category": "refund_dispute|notice_decoder|booking_followup|health_admin|general", "priorityScore": 0-100, "stakesScore": 0.0-1.0, "dueWords": "string or null", "dueDate": "YYYY-MM-DD or null", "vendorName": "string or null", "referenceId": "string or null", "amountInr": number or null, "steps": [{ "title": "...", "descriptionPlain": "...", "stepType": "review_doc|send_draft|make_call|confirm_outcome|reminder" }], "memorySummary": "where things stand, in one sentence", "nextAction": "the one thing to do now, starting with a verb", "spokenScript": "a spoken recap in two short sentences", "draft": { "channel": "email|whatsapp|formal_letter", "subject": "string or null", "body": "..." } or null }], "links": [{ "sourceTempKey": "t_1", "targetTempKey": "t_2", "relationType": "depends_on|shares_entity|same_vendor|follow_up_for", "sharedEntity": { "contextNote": "why these belong together" } }] }`,
+          "category: refund_dispute for money to get back or a wrong charge, notice_decoder for a letter to understand, booking_followup for bookings and appointments, health_admin for hospitals, tests and medical claims, otherwise general.",
+          "dueWords: the exact words in the note or document that name a coming day or deadline, such as \"before 15 March\", copied letter for letter. How long something has been late is not a deadline. If there are none, dueWords and dueDate are both null. Never set a target of your own.",
+          "stepType: send_draft only for sending the draft, make_call only for a phone call, confirm_outcome for checking the result, reminder for something to do later, otherwise review_doc.",
+          "draft: a message to the company, office or person who can fix this. Write one whenever somebody else is involved, even when a step is a phone call. It is sent exactly as you write it: use only what the note says, leave out what you don't know, and never write a blank in brackets such as [Your Name] or [date]. null only for a chore that involves nobody else.",
+          `Write every text in ${languageForPrompt(language)}, straight to the person as "you". Never write "the user" or a tempKey in a text.`,
+          `Adapt clarity level (simplicityPref=${simplicityPref.toFixed(2)} — higher means simpler atomic steps and warm plain wording).`,
         ].join("\n");
 
-        const user = [
-          `USER INPUT:\n"""${text.slice(0, 3500)}"""`,
+        const source = [
+          `NOTE:\n"""${text.slice(0, 3500)}"""`,
           documentContext
-            ? `\nDOCUMENT CONTEXT:\n${JSON.stringify({
+            ? `\nDOCUMENT (the first task is about it):\n${JSON.stringify({
                 docType: documentContext.docType,
                 vendorName: documentContext.vendorName,
                 referenceId: documentContext.referenceId,
@@ -206,41 +241,30 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
             : "",
         ].join("\n");
 
-        try {
-          const parsed = await chatJson<TaskDecompositionResult>(system, user, "sarvam-105b");
-          if (!Array.isArray(parsed.tasks) || parsed.tasks.length === 0) {
-            throw new Error("Empty decomposition");
-          }
-          return {
-            tasks: parsed.tasks.slice(0, 3),
-            links: Array.isArray(parsed.links) ? parsed.links : [],
-          };
-        } catch (err) {
-          if (err instanceof AppError) throw err;
-          logger.warn("decompose_json_fallback", { error: err instanceof Error ? err.message : "parse_error" });
-          return mockFallbackShape.llm.decomposeTasks({ text, language, documentContext, simplicityPref });
-        }
+        const problem = "KalNahi couldn't make a plan this time. Nothing was added, and your note is still here. Try again.";
+        const plan = await askForJson({ system, user: source, shape: planFrom(source), problem });
+
+        const [first] = plan.tasks;
+        const printed = documentContext?.dueDate;
+        if (first && printed && (!first.dueDate || printed < first.dueDate)) first.dueDate = printed;
+
+        // Now and then 105B plans a call or an email and forgets the message for it.
+        const tasks = await Promise.all(
+          plan.tasks.map(async (task) => {
+            if (task.draft || !task.steps.some((s) => s.stepType === "send_draft" || s.stepType === "make_call")) return task;
+            const { title, category, vendorName, referenceId, amountInr, memorySummary } = task;
+            const message = await writeMessage(
+              { taskTitle: title, category, vendorName, referenceId, amountInr, channel: "email", language, tone: "balanced", simplicityPref, contextSummary: memorySummary },
+              problem
+            );
+            return { ...task, draft: { channel: "email" as const, ...message } };
+          })
+        );
+        return { ...plan, tasks };
       },
 
-      async generateDraft({ taskTitle, category, vendorName, referenceId, amountInr, channel, language, tone, simplicityPref, contextSummary }) {
-        const system = [
-          "You write clear, respectful, effective Indian consumer/admin messages.",
-          "NEVER include OTPs, PINs, Aadhaar, or card numbers.",
-          'Return STRICT JSON ONLY: { "subject": "string or null", "body": "string" }',
-        ].join("\n");
-        const user = JSON.stringify({
-          taskTitle,
-          category,
-          vendorName,
-          referenceId,
-          amountInr,
-          channel,
-          language,
-          tone,
-          keepVerySimple: simplicityPref >= 0.65,
-          contextSummary: contextSummary.slice(0, 800),
-        });
-        return chatJson(system, user, "sarvam-105b");
+      async generateDraft(input) {
+        return writeMessage(input, "KalNahi couldn't rewrite the message this time. Your old one is still here. Try again.");
       },
 
       async generateCallReply({ taskTitle, vendorName, referenceId, amountInr, language, negotiationTone, history, latestRepText, retentionStallDetected, sessionAffinityId }) {
@@ -321,11 +345,18 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
           .slice(-14)
           .map((h) => `${h.speaker}: ${h.text}`)
           .join("\n");
-        return chatJson(
-          `Summarize the outcome of this call for "${taskTitle}" in ${language}. Return STRICT JSON: { "outcomeSummary": "...", "nextAction": "..." }`,
-          transcript,
-          "sarvam-105b"
-        );
+        return askForJson({
+          system: [
+            `A person just practised a phone call about "${taskTitle}". KalNahi spoke for them ("agent"). The other side ("rep") was played by an AI or by the person, so the real company heard nothing and promised nothing.`,
+            "Tell the person what happened in the practice, in at most two short sentences: what the other side offered or asked for, and what KalNahi refused or got.",
+            "Never tell them to wait for something, and never say that the matter is settled.",
+            `Write in ${languageForPrompt(language)}, straight to the person as "you". Call the agent KalNahi, in Latin letters, and the other side by its company name.`,
+            'Return STRICT JSON ONLY: { "outcomeSummary": "..." }',
+          ].join("\n"),
+          user: transcript,
+          shape: CALL_SUMMARY,
+          problem: "KalNahi couldn't write up this call. It isn't saved yet, so press End call again.",
+        });
       },
     },
 
@@ -527,45 +558,51 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         }
 
         // Bounded polling (max ~15 seconds for interactive UX)
-        let markdown = "";
-        for (let attempt = 0; attempt < 10; attempt++) {
+        let done = false;
+        for (let attempt = 0; attempt < 10 && !done; attempt++) {
           await new Promise((r) => setTimeout(r, 1500));
-          const status = await sarvamFetch<DocAiJobResponse>(`/doc-ai/v1/job/${jobId}/status`, { method: "GET" });
-          const state = (status.status ?? "").toLowerCase();
-          if (state.includes("complete") || state.includes("succeed") || state.includes("done")) {
-            const results = await sarvamFetch<DocAiResultResponse>(`/doc-ai/v1/job/${jobId}/results`, { method: "GET" });
-            markdown =
-              results.markdown ??
-              results.content ??
-              results.pages?.map((p) => p.markdown ?? p.text ?? "").join("\n\n") ??
-              JSON.stringify(results.data ?? {});
-            break;
+          const { status = "" } = await sarvamFetch<DocAiJobResponse>(`/doc-ai/v1/job/${jobId}/status`, { method: "GET" });
+          if (/fail|error|reject/i.test(status)) {
+            throw new AppError("UNREADABLE_DOCUMENT", "KalNahi couldn't open this file. Try a photo of it, or remove it and type what it says.", 422);
           }
-          if (state.includes("fail") || state.includes("error")) {
-            throw new AppError("SARVAM_UPSTREAM_ERROR", "Document AI failed to parse this document.", 502, true);
-          }
+          done = /complete|succeed|done/i.test(status);
         }
-
-        if (!markdown.trim()) {
+        if (!done) {
           throw new AppError(
             "SARVAM_UPSTREAM_ERROR",
-            "Document AI is still processing this file. Please try a clearer image or smaller PDF.",
+            "Reading this file is taking too long. Try again, or add a photo of just the page that matters.",
             502,
             true
           );
         }
 
-        // Use Sarvam 105B to structure the parsed Markdown into KalNahi's strict schema
-        const structured = await chatJson<ParsedDocumentResult>(
-          `Extract structured bill/notice/medical details and red flags in ${language}. Return STRICT JSON: { "docType": "bill|notice|receipt|medical|insurance|general", "vendorName": "string|null", "referenceId": "string|null", "amountInr": number|null, "dueDate": "ISO|null", "extractedFields": { "key": "value" }, "redFlags": ["..."], "plainSummary": "...", "ocrConfidence": 0.0-1.0 }`,
-          markdown.slice(0, 8000),
-          "sarvam-105b"
-        );
+        const text = documentText(await sarvamFetch<DocAiResults>(`/doc-ai/v1/job/${jobId}/results`, { method: "GET" }));
+        if (!text) {
+          throw new AppError(
+            "UNREADABLE_DOCUMENT",
+            "KalNahi couldn't find any text in this file. Take a sharper photo in good light, or remove it and type what it says.",
+            422
+          );
+        }
 
-        return {
-          ...structured,
-          rawTextPreview: markdown.slice(0, 300),
-        };
+        const facts = await askForJson({
+          system: [
+            "You read Indian bills, notices and medical papers for someone who finds them hard.",
+            todayInIndia(),
+            'Return STRICT JSON ONLY: { "docType": "bill|notice|receipt|medical|insurance|general", "vendorName": "string|null", "referenceId": "string|null", "amountInr": number|null, "dueDate": "YYYY-MM-DD|null", "extractedFields": { "Label": "value" }, "redFlags": ["..."], "plainSummary": "...", "ocrConfidence": 0.0-1.0 }',
+            "amountInr: the total to pay. For a refund, the full amount the person paid, before any deduction.",
+            "extractedFields: the 4 to 8 facts that matter most. Labels in plain words, such as \"Total to pay\", and short values, with amounts like ₹18,450. No lists or nested objects.",
+            "redFlags: at most 4, worst first, one short sentence each. Only a real problem with money or time: something billed twice, a charge nobody explains, a deduction, a last date. An empty list is fine.",
+            "plainSummary: two short sentences. What this is and how much, then the most important thing to check.",
+            "dueDate: only a date printed on the paper.",
+            `Write the labels, redFlags and plainSummary in ${languageForPrompt(language)}, for someone with no legal or medical training.`,
+          ].join("\n"),
+          user: text.slice(0, 24_000),
+          shape: DOCUMENT_FACTS,
+          problem: "KalNahi read this file but couldn't make sense of it. Try again, or remove it and type what it says.",
+        });
+
+        return { ...facts, rawTextPreview: text.slice(0, 300) };
       },
     },
 

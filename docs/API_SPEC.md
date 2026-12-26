@@ -54,6 +54,8 @@ Accepts `multipart/form-data` OR `application/json`:
 4. `DecisionAdapter.scoreTaskStakes()` (`Sarvam Prism`) scores urgency, risk & stakes
 5. `Mayura` (`TranslateAdapter`) produces plain-language summary in adapted language
 6. Updates `memory_cards` + logs implicit `language_switched` / `voice_intake` adaptation signal
+
+Every Sarvam step finishes before the first row is written, so a note is saved whole or not at all. If 105B's answer can't be used twice in a row, the response is `502` with a message for the person. A file without readable text gives `422`.
 - **Response `201`:** `{ tasks, links, document?, adaptationUpdate? }`
 
 ---
@@ -132,4 +134,4 @@ Returns `{ ok: true, mockMode, dbReady, version }` (never exposes secret keys or
 ## 7. Rate Limits & Error Codes
 
 - Rate limit (per signed session): max `20` live intake/call turns per minute in `MOCK_MODE=false` (`120/min` in mock mode) to protect Sarvam credits.
-- Standard error codes: `INVALID_INPUT (400)`, `UNSUPPORTED_FILE (415)`, `FILE_TOO_LARGE (413)`, `UNAUTHORIZED_SESSION (401)`, `NOT_FOUND (404)`, `RATE_LIMITED (429)`, `SARVAM_CREDITS_EXHAUSTED (402)`, `SARVAM_UPSTREAM_ERROR (502)`.
+- Standard error codes: `INVALID_INPUT (400)`, `UNSUPPORTED_FILE (415)`, `FILE_TOO_LARGE (413)`, `UNREADABLE_DOCUMENT (422)`, `UNAUTHORIZED_SESSION (401)`, `NOT_FOUND (404)`, `RATE_LIMITED (429)`, `SARVAM_CREDITS_EXHAUSTED (402)`, `SARVAM_UPSTREAM_ERROR (502)`.

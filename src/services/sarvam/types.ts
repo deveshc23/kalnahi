@@ -33,11 +33,12 @@ export interface DecomposedTaskItem {
   memorySummary: string;
   nextAction: string;
   spokenScript: string;
+  /** Null when nobody needs to be written to. */
   draft: {
     channel: "email" | "whatsapp" | "formal_letter";
     subject: string | null;
     body: string;
-  };
+  } | null;
 }
 
 export interface TaskDecompositionResult {
@@ -140,7 +141,7 @@ export interface SarvamAdapterSuite {
       taskTitle: string;
       language: SupportedLanguage;
       history: Array<{ speaker: string; text: string }>;
-    }): Promise<{ outcomeSummary: string; nextAction: string }>;
+    }): Promise<{ outcomeSummary: string }>;
   };
   tokenFactory: {
     secondOpinionAudit(input: {
