@@ -8,6 +8,8 @@ import { POST as takeTurn } from "@/app/api/calls/[id]/turn/route";
 import { POST as startCall } from "@/app/api/calls/route";
 import { POST as intake } from "@/app/api/intake/route";
 import { DELETE as clearSamples, POST as loadSamples } from "@/app/api/session/seed/route";
+import { PATCH as editMessage } from "@/app/api/drafts/[id]/route";
+import { POST as rewriteMessage } from "@/app/api/tasks/[id]/drafts/route";
 import { PATCH as tickStep } from "@/app/api/tasks/[id]/steps/[stepId]/route";
 import { GET as workspace } from "@/app/api/workspace/route";
 import type { Task } from "@/components/tasks/types";
@@ -83,7 +85,7 @@ describe("Saving a practice call", () => {
 
   it("says first that it was practice, wherever it is saved", async () => {
     const { task, callId, saved } = await practise("en");
-    expect(saved.outcomeSummary).toMatch(/^Practice call, so Swiggy hasn't heard this\. .*SW-44712/);
+    expect(saved.outcomeSummary).toMatch(/^This was a practice call, so Swiggy hasn't heard any of it\. .*SW-44712/);
     const [call] = await getDb().select().from(callSessions).where(eq(callSessions.id, callId));
     expect(call?.outcomeSummary).toBe(saved.outcomeSummary);
     expect((await memoryOf(task.id)).lastSummary).toBe(saved.outcomeSummary);
@@ -109,12 +111,36 @@ describe("Saving a practice call", () => {
     expect((await memoryOf(task.id)).spokenScript).toBe(recap);
   });
 
+  it("doesn't make up a conversation when the call ends before anybody answers", async () => {
+    const { task } = await visit();
+    const before = await memoryOf(task.id);
+    const summarize = vi.spyOn(getSarvamAdapters().llm, "summarizeCallOutcome");
+    const { callId } = (await (await startCall(json("POST", { taskId: task.id, language: "en" }))).json()) as { callId: string };
+    const saved = (await (await endCall(json("POST"), params({ id: callId }))).json()) as { outcomeSummary: string; nextAction: string };
+    expect(saved.outcomeSummary).toBe("This was a practice call. It ended before Swiggy said anything.");
+    expect(saved.nextAction).toBe("Call Swiggy support");
+    expect(summarize).not.toHaveBeenCalled();
+    expect(await memoryOf(task.id)).toEqual(before);
+  });
+
   it("is no longer where the person left off once they tick a step", async () => {
     const { task, steps } = await practise("en");
     const open = steps.find((s) => s.isCompleted === 0)!;
     await tickStep(json("PATCH", { isCompleted: true }), params({ id: task.id, stepId: open.id }));
     const done = steps.filter((s) => s.isCompleted === 1).length + 1;
     expect((await memoryOf(task.id)).lastSummary).toBe(`${done} of ${steps.length} steps done.`);
+  });
+});
+
+describe("Rewriting a message", () => {
+  it("starts from the message on the page, with the person's own changes", async () => {
+    const { task } = await visit();
+    const [message] = await getDb().select().from(drafts).where(eq(drafts.taskId, task.id));
+    await editMessage(json("PATCH", { body: "Swiggy cancelled it, not me. Please pay by Friday." }), params({ id: message!.id }));
+    const rewrite = vi.spyOn(getSarvamAdapters().llm, "generateDraft");
+    const res = await rewriteMessage(json("POST", { channel: "email", language: "ta" }), params({ id: task.id }));
+    expect(res.status).toBe(201);
+    expect(rewrite).toHaveBeenCalledWith(expect.objectContaining({ language: "ta", currentMessage: "Swiggy cancelled it, not me. Please pay by Friday." }));
   });
 });
 

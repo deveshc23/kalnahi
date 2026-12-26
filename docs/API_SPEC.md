@@ -76,7 +76,7 @@ Updates `status`, `dueDate`, or triggers `snooze` (automatically increments `sno
 Marks step complete/incomplete and refreshes the task's `memory_cards` summary automatically.
 
 ### `POST /api/tasks/[id]/drafts`
-Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft.
+Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft. A new version starts from the latest one, with the person's own edits, so its facts stay the same. Only a task without a message gets one written from the note.
 
 ### `PATCH /api/drafts/[id]`
 Saves user edits to a draft. Compares length/tone diff against `original_body` and emits `draft_edited` signal so future drafts adapt automatically!
@@ -112,7 +112,7 @@ Body: `{ decision: "BLOCK_AND_DEFLECT" | "APPROVE_ONCE" | "TAKE_OVER" }`.
 Logs user decision, emits `safety_confirmed` or `safety_override` adaptation signal, and if `BLOCK_AND_DEFLECT`, generates a polite firm Hinglish deflection (*"Main OTP ya card number share nahi kar sakta, kripya ticket ID bhej dijiye"*).
 
 ### `POST /api/calls/[id]/end`
-Marks the call ended, summarizes it via `Sarvam 105B`, updates `memory_cards`, emits `call_resolved` signal. Every call is practice: `outcomeSummary` starts with a line that says so, in the language of the call, and no step is ticked.
+Marks the call ended, summarizes it via `Sarvam 105B`, updates `memory_cards`, emits `call_resolved` signal. Every call is practice: `outcomeSummary` starts with a line that says so, in the language of the call, and no step is ticked. If the other side never spoke, that line is all there is, and the task keeps its recap.
 - **Response `200`:** `{ ok, outcomeSummary, nextAction }`. `nextAction` is the task's next open step.
 
 ---

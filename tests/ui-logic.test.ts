@@ -89,15 +89,19 @@ describe("What KalNahi says on a call", () => {
 describe("The line that marks a practice call", () => {
   it("names the company that answers the phone", () => {
     expect(otherSideName("Apollo Clinic / Dr. Kulkarni")).toBe("Apollo Clinic");
-    expect(buildPracticeNote({ language: "en", otherSide: "Apollo Clinic" })).toBe("Practice call, so Apollo Clinic hasn't heard this.");
+    expect(buildPracticeNote({ language: "en", otherSide: "Apollo Clinic", answered: true })).toBe(
+      "This was a practice call, so Apollo Clinic hasn't heard any of it."
+    );
   });
   it("still makes sense when the task names no company", () => {
     expect(otherSideName(null)).toBeNull();
     expect(otherSideName(" / ")).toBeNull();
     for (const language of ["en", "hi", "hinglish"] as const) {
-      const note = buildPracticeNote({ language, otherSide: null });
-      expect(note).not.toMatch(/null|undefined/);
-      expect(note).toMatch(/nobody else has|कंपनी तक|Company tak/);
+      const heard = buildPracticeNote({ language, otherSide: null, answered: true });
+      const silent = buildPracticeNote({ language, otherSide: null, answered: false });
+      expect(heard + silent).not.toMatch(/null|undefined/);
+      expect(heard).toMatch(/nobody else has|कंपनी तक|Company tak/);
+      expect(silent).toMatch(/anybody answered|कंपनी के कुछ|Company ke kuch/);
     }
   });
 });

@@ -62,6 +62,8 @@ export interface DraftGenerationInput {
   tone: "collaborative" | "balanced" | "firm";
   simplicityPref: number;
   contextSummary: string;
+  /** What the message says now, the person's own changes included. A rewrite starts from it. */
+  currentMessage: string | null;
 }
 
 export interface DraftGenerationResult {

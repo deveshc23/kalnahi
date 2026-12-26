@@ -6,11 +6,17 @@ import { clamp01 } from "@/lib/utils";
 import type { SupportedLanguage } from "@/domain/policyEngine";
 import type { PrismScores } from "@/domain/firewall";
 import { LANGUAGE_NAMES, mapBcp47ToSupportedLanguage } from "@/domain/languages";
-import { LANGUAGE_TO_BCP47, type SarvamAdapterSuite } from "../types";
+import { LANGUAGE_TO_BCP47, type DraftGenerationInput, type SarvamAdapterSuite } from "../types";
 import { CALL_SUMMARY, DOCUMENT_FACTS, MESSAGE, planFrom } from "./answers";
 import { documentText, type DocAiResults } from "./documentText";
 
 const DEFAULT_TIMEOUT_MS = 22_000;
+
+const MESSAGE_KIND: Record<DraftGenerationInput["channel"], string> = {
+  email: "an email",
+  whatsapp: "a WhatsApp message",
+  formal_letter: "a formal letter",
+};
 
 function extractJsonObject(raw: string): string {
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -190,8 +196,9 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
     throw new AppError("SARVAM_UPSTREAM_ERROR", input.problem, 502, true);
   }
 
+  /** A first message for a task, from the person's note. */
   async function writeMessage(
-    { language, simplicityPref, contextSummary, ...facts }: Parameters<SarvamAdapterSuite["llm"]["generateDraft"]>[0],
+    { language, simplicityPref, contextSummary, ...facts }: Omit<DraftGenerationInput, "currentMessage">,
     problem: string
   ) {
     return askForJson({
@@ -265,8 +272,24 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         return { ...plan, tasks };
       },
 
-      async generateDraft(input) {
-        return writeMessage(input, "KalNahi couldn't rewrite the message this time. Your old one is still here. Try again.");
+      async generateDraft({ currentMessage, ...input }) {
+        const problem = "KalNahi couldn't rewrite the message this time. Your old one is still here. Try again.";
+        if (!currentMessage) return writeMessage(input, problem);
+        const { language, channel, tone, simplicityPref } = input;
+        // Some Hinglish is so full of English words that it passes for English.
+        const wanted = language === "en" ? "English, without any Hindi words" : languageForPrompt(language);
+        return askForJson({
+          system: [
+            `You rewrite a message that a person in India is about to send. The new one is ${MESSAGE_KIND[channel]} in ${wanted}, in a ${tone} tone${simplicityPref >= 0.65 ? " and very simple words" : ""}.`,
+            "Keep everything it says: who did what, what the person asks for, and every name, number, amount and date. Add nothing new.",
+            "It is sent as it is, so never write a blank in brackets such as [Your Name]. NEVER include OTPs, PINs, Aadhaar, or card numbers.",
+            'Return STRICT JSON ONLY: { "subject": "one short line in the same language, or null for WhatsApp", "body": "string" }',
+          ].join("\n"),
+          // 105B gives a message back as it was when the language is only named before it.
+          user: `THE MESSAGE NOW:\n"""${currentMessage}"""\n\nTranslate the subject and every sentence, so that all of it is in ${wanted}.`,
+          shape: MESSAGE,
+          problem,
+        });
       },
 
       async generateCallReply({ taskTitle, vendorName, referenceId, amountInr, language, negotiationTone, history, latestRepText, retentionStallDetected, sessionAffinityId }) {

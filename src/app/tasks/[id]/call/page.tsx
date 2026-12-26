@@ -194,7 +194,7 @@ export default function CallPage() {
               {call.outcome ? (
                 <section className="on-plate rounded-lg bg-plate p-6 text-plate-ink" aria-labelledby="outcome-title">
                   <h2 id="outcome-title" className="text-2xl">
-                    Now you know what to say.
+                    {repLines > 0 ? "Now you know what to say." : "The call is over."}
                   </h2>
                   <p className="mt-2">{call.outcome.outcomeSummary}</p>
                   <p className="mt-2 font-semibold">Next: {call.outcome.nextAction}</p>

@@ -125,7 +125,7 @@ Every significant product or technical decision is recorded here with rationale,
 
 ## ADR-013: Calls Are Practice, and Everything Saved From One Says So
 - **Status:** Accepted
-- **Decision:** KalNahi doesn't phone anyone yet: an AI plays the company, or the person does. The call page says so the whole time. The saved result starts with a fixed line such as "Practice call, so Swiggy hasn't heard this", written by hand in Hindi, English and Hinglish and translated by Mayura for the rest. A practice call ticks no step, and the spoken recap stays about the real task.
+- **Decision:** KalNahi doesn't phone anyone yet: an AI plays the company, or the person does. The call page says so the whole time. The saved result starts with a fixed line such as "This was a practice call, so Swiggy hasn't heard any of it", written by hand in Hindi, English and Hinglish and translated by Mayura for the rest. A practice call ticks no step, and the spoken recap stays about the real task. If nobody answered before it ended, 105B isn't asked for a summary, because it makes up a whole conversation.
 - **Why:** The AI makes up ticket numbers and dates. Saved without a label, they told people to wait three days for a refund that nobody had asked Swiggy for.
 - **Trade-Offs:** "Call Swiggy support" used to be ticked after a call. Now the person ticks it once they've made the real one.
 - **Reversible?** Yes. Once KalNahi can phone a company, a real call can tick the step and keep its ticket number.
@@ -139,3 +139,13 @@ Every significant product or technical decision is recorded here with rationale,
 - **Alternatives Considered:** An `is_sample` column. It needs a migration of a live database, and samples that people already have would stay unlabelled.
 - **Trade-Offs:** Changing the wording of a sample's note removes the label from samples loaded before the change.
 - **Reversible?** Yes. A column can replace `isSample()` without touching the screens.
+
+---
+
+## ADR-015: A Rewrite Starts From the Message on the Page
+- **Status:** Accepted
+- **Decision:** Asking for a message in another language, tone or channel sends 105B the latest version, with the person's own edits. The note is used only for a task's first message.
+- **Why:** Every rewrite used to be a new message made from the note. That lost the person's edits, and about half of the messages in Indian languages got a fact wrong: "I cancelled the order", when Swiggy had. Starting from the message, none of the last 25 test rewrites changed a fact.
+- **Alternatives Considered:** More instructions about who did what. They fixed the Swiggy message and broke others: a passport message asked the landlord for money.
+- **Trade-Offs:** A mistake in the first message is carried into its rewrites, until the person corrects it.
+- **Reversible?** Yes. Leave out `currentMessage`, and messages are written from the note again.

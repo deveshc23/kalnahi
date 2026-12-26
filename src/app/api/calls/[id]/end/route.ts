@@ -36,18 +36,22 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
 
     const sarvam = getSarvamAdapters();
     const language = call.language as SupportedLanguage;
-    const [summary, practiceNote] = await Promise.all([
-      sarvam.llm.summarizeCallOutcome({
-        taskTitle: task?.title ?? "Task call",
-        language,
-        history: turns.map((t) => ({ speaker: t.speaker, text: t.originalText })),
-      }),
+    // With nothing to sum up, 105B makes up a whole conversation.
+    const answered = turns.some((t) => t.speaker === "rep");
+    const [practiceNote, summary] = await Promise.all([
       fixedLine(sarvam.translate, language, (written) =>
-        buildPracticeNote({ language: written, otherSide: otherSideName(task?.vendorName) })
+        buildPracticeNote({ language: written, otherSide: otherSideName(task?.vendorName), answered })
       ),
+      answered
+        ? sarvam.llm.summarizeCallOutcome({
+            taskTitle: task?.title ?? "Task call",
+            language,
+            history: turns.map((t) => ({ speaker: t.speaker, text: t.originalText })),
+          })
+        : null,
     ]);
     // An AI or the person plays the other side, so a ticket number from this call isn't real.
-    const outcomeSummary = `${practiceNote} ${summary.outcomeSummary}`;
+    const outcomeSummary = summary ? `${practiceNote} ${summary.outcomeSummary}` : practiceNote;
 
     const ts = nowIso();
     let nextAction = "";
@@ -70,18 +74,20 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
         .update(tasks)
         .set({ status: nextStep ? "in_progress" : "done", updatedAt: ts })
         .where(eq(tasks.id, task.id));
-      // The spoken recap stays about the real task.
-      await db
-        .update(memoryCards)
-        .set({ lastSummary: outcomeSummary, nextAction, updatedAt: ts })
-        .where(eq(memoryCards.taskId, task.id));
+      if (answered) {
+        // The spoken recap stays about the real task.
+        await db
+          .update(memoryCards)
+          .set({ lastSummary: outcomeSummary, nextAction, updatedAt: ts })
+          .where(eq(memoryCards.taskId, task.id));
 
-      await recordFeedbackAndAdapt({
-        sessionId,
-        taskId: task.id,
-        category: task.category as TaskCategory,
-        signalType: "call_resolved",
-      });
+        await recordFeedbackAndAdapt({
+          sessionId,
+          taskId: task.id,
+          category: task.category as TaskCategory,
+          signalType: "call_resolved",
+        });
+      }
     }
 
     return NextResponse.json({ ok: true, outcomeSummary, nextAction });

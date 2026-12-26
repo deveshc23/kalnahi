@@ -82,6 +82,7 @@ const rewrite = () =>
     tone: "balanced",
     simplicityPref: 0.42,
     contextSummary: "Refund late",
+    currentMessage: "My refund is late.",
   });
 
 describe("Plans from Sarvam 105B", () => {
