@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { ensureSchema, getDb } from "./index";
 import {
   adaptationProfiles,
@@ -13,6 +13,7 @@ import {
 } from "./schema";
 import { newId, nowIso } from "@/lib/utils";
 import { DEFAULT_POLICY_WEIGHTS } from "@/domain/policyEngine";
+import { SAMPLE_NOTES } from "@/domain/samples";
 
 /**
  * Idempotently ensures a session exists and seeds 3 realistic Indian demo scenarios
@@ -80,8 +81,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       status: "ready",
       priorityScore: 84,
       stakesScore: 0.74,
-      originalInputText:
-        "Swiggy cancelled order ORD-99214 10 days ago and ₹2,450 hasn't come back yet. Tired of waiting on chat.",
+      originalInputText: SAMPLE_NOTES.refund,
       inputLanguage: "hinglish",
       dueDate: in2Days,
       vendorName: "Swiggy",
@@ -99,8 +99,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       status: "ready",
       priorityScore: 92,
       stakesScore: 0.88,
-      originalInputText:
-        "Mummy ka Apollo discharge bill aaya hai — ₹18,450 ka hai aur samajh nahi aa raha extra charges kya hain. Friday dentist call bhi reschedule karna hai.",
+      originalInputText: SAMPLE_NOTES.bill,
       inputLanguage: "hinglish",
       dueDate: in1Day,
       vendorName: "Apollo Multispeciality Hospital",
@@ -118,7 +117,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       status: "ready",
       priorityScore: 68,
       stakesScore: 0.56,
-      originalInputText: "Linked follow-up from hospital discharge note — move Friday evening appointment to Monday morning.",
+      originalInputText: SAMPLE_NOTES.appointment,
       inputLanguage: "hinglish",
       dueDate: in3Days,
       vendorName: "Apollo Clinic / Dr. Kulkarni",
@@ -271,7 +270,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     signalValue: -0.3,
     beforeSnapshotJson: JSON.stringify({ simplicityPref: 0.36, voicePref: 0.3 }),
     afterSnapshotJson: JSON.stringify({ simplicityPref: 0.42, voicePref: 0.35 }),
-    reason: "You put the refund off once, so KalNahi starts with clearer steps and a short recap.",
+    reason: "Sample: the refund was put off once, so KalNahi starts with clearer steps and a short recap.",
     createdAt: ts,
   });
 }
@@ -287,4 +286,33 @@ if (require.main === module) {
       console.error("Seed failed:", err);
       process.exit(1);
     });
+}
+
+/** Removes the sample tasks. The person's own tasks stay, and so does what they taught KalNahi while looking around. */
+export async function clearSamples(sessionId: string): Promise<void> {
+  await ensureSchema();
+  const db = getDb();
+  const samples = await db
+    .select({ id: tasks.id, createdAt: tasks.createdAt })
+    .from(tasks)
+    .where(and(eq(tasks.sessionId, sessionId), inArray(tasks.originalInputText, Object.values(SAMPLE_NOTES))));
+  if (samples.length === 0) return;
+
+  // The samples bring one thing "learned" with them, saved in the same instant.
+  await db.delete(feedbackEvents).where(
+    and(
+      eq(feedbackEvents.sessionId, sessionId),
+      inArray(
+        feedbackEvents.createdAt,
+        samples.map((t) => t.createdAt)
+      )
+    )
+  );
+  // Their steps, messages, links and calls go with them.
+  await db.delete(tasks).where(
+    inArray(
+      tasks.id,
+      samples.map((t) => t.id)
+    )
+  );
 }

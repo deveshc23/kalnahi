@@ -11,6 +11,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { DocumentPanel, documentNoun } from "@/components/tasks/DocumentPanel";
 import { DraftEditor } from "@/components/tasks/DraftEditor";
 import { NextMove } from "@/components/tasks/NextMove";
+import { SampleTag } from "@/components/tasks/SampleTag";
 import { SecondOpinion, useSecondOpinion } from "@/components/tasks/SecondOpinion";
 import { StepList } from "@/components/tasks/StepList";
 import { parseJson, type TaskDetail, type TaskLink, type TaskStep } from "@/components/tasks/types";
@@ -20,6 +21,7 @@ import { ProgressLine } from "@/components/ui/ProgressLine";
 import { Struck } from "@/components/ui/Struck";
 import type { SupportedLanguage } from "@/domain/languages";
 import { RELATION_LABELS, percent } from "@/domain/plainLanguage";
+import { isSample } from "@/domain/samples";
 import { useAdaptivePolicy, withTransition } from "@/hooks/useAdaptivePolicy";
 import { RequestError, postJson, request } from "@/lib/api";
 import { playAudioResponse, type SpokenLine } from "@/lib/audio";
@@ -346,6 +348,7 @@ export default function TaskPage() {
             <Struck on={finished}>{task.title}</Struck>
           </h1>
           <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-lg">
+            {isSample(task) && <SampleTag />}
             {task.vendorName && <span>{task.vendorName}</span>}
             {task.amountInr ? <span className="font-bold">{formatInr(task.amountInr)}</span> : null}
             {task.referenceId && <span className="text-ink-2">{task.referenceId}</span>}

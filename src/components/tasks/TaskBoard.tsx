@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Struck } from "@/components/ui/Struck";
 import { RELATION_LABELS } from "@/domain/plainLanguage";
+import { isSample } from "@/domain/samples";
 import { groupLinkedTasks } from "@/domain/taskGroups";
 import { cn } from "@/lib/utils";
+import { SampleTag } from "./SampleTag";
 import { TaskCard } from "./TaskCard";
 import { parseJson, type Task, type Workspace } from "./types";
 
@@ -70,10 +72,11 @@ export function TaskBoard({ data, newIds, onSilent }: TaskBoardProps) {
           <ul className="mt-3 divide-y divide-rule border-y border-rule">
             {finished.map((task) => (
               <li key={task.id}>
-                <Link href={`/tasks/${task.id}`} className="flex min-h-14 items-center py-2 text-lg text-ink-2 hover:text-ink">
+                <Link href={`/tasks/${task.id}`} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 py-2 text-lg text-ink-2 hover:text-ink">
                   <Struck on className="inline-block">
                     {task.title}
                   </Struck>
+                  {isSample(task) && <SampleTag className="text-base" />}
                 </Link>
               </li>
             ))}

@@ -33,6 +33,10 @@ Bootstraps anonymous session if absent (optionally seeds 3 realistic demo scenar
 ### `POST /api/session/seed`
 Idempotently loads the 3 realistic Indian demo scenarios (*Refund Dispute w/ OTP Trap*, *Confusing Hospital/Insurance Bill*, *Intersecting Dentist + Utility Follow-Up*) into the current session.
 
+### `DELETE /api/session/seed`
+Clears the sample tasks and everything that hangs on them: steps, messages, documents, links, calls and recaps. The person's own tasks stay, and the samples don't come back by themselves.
+- **Response `200`:** `{ ok: true }`. Without a session, `401`.
+
 ### `DELETE /api/session`
 Atomically purges all data owned by the current session (`ON DELETE CASCADE`) and clears the cookie (privacy purge).
 

@@ -80,7 +80,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Three sample tasks load by themselves. On the Swiggy refund, press **Practise the call**, then **Hear what Swiggy says** three times: a safe line, a ₹500 voucher it asks you about, and an OTP request that cuts the line.
+Three sample tasks load by themselves. Each one is marked **Sample**, and **Clear the samples** removes them. On the Swiggy refund, press **Practise the call**, then **Hear what Swiggy says** three times: a safe line, a ₹500 voucher it asks you about, and an OTP request that cuts the line.
 
 > **Already have a `.env` with a live key or a remote database?** `npm run dev` will use it. To stay offline and spend no credits, run:
 > ```bash

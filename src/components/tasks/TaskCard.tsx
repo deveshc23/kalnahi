@@ -3,8 +3,10 @@ import { Clock, PhoneCall } from "lucide-react";
 import { button } from "@/components/ui/button";
 import { ProgressLine } from "@/components/ui/ProgressLine";
 import type { ComputedUiPolicy } from "@/domain/policyEngine";
+import { isSample } from "@/domain/samples";
 import { cn, formatDue, formatInr } from "@/lib/utils";
 import { ListenButton } from "./ListenButton";
+import { SampleTag } from "./SampleTag";
 import type { MemoryCard, Task } from "./types";
 
 interface TaskCardProps {
@@ -36,6 +38,7 @@ export function TaskCard({ task, steps, memory, vendorNote, density, onSilent }:
         </h3>
 
         <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          {isSample(task) && <SampleTag />}
           {due && (
             <span className={cn("inline-flex items-center gap-1.5", due.soon ? "font-bold" : "text-ink-2")}>
               <Clock className="size-4.5" aria-hidden="true" />

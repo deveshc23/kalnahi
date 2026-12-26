@@ -1,17 +1,31 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, getTableName, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as endCall } from "@/app/api/calls/[id]/end/route";
 import { POST as takeTurn } from "@/app/api/calls/[id]/turn/route";
 import { POST as startCall } from "@/app/api/calls/route";
 import { POST as intake } from "@/app/api/intake/route";
-import { POST as loadSamples } from "@/app/api/session/seed/route";
+import { DELETE as clearSamples, POST as loadSamples } from "@/app/api/session/seed/route";
 import { PATCH as tickStep } from "@/app/api/tasks/[id]/steps/[stepId]/route";
+import { GET as workspace } from "@/app/api/workspace/route";
+import type { Task } from "@/components/tasks/types";
 import { getDb } from "@/db";
-import { callSessions, drafts, memoryCards, tasks, taskSteps } from "@/db/schema";
+import {
+  callSessions,
+  callTurns,
+  documents,
+  drafts,
+  feedbackEvents,
+  firewallEvents,
+  memoryCards,
+  taskLinks,
+  tasks,
+  taskSteps,
+} from "@/db/schema";
 import type { SupportedLanguage } from "@/domain/languages";
+import { isSample } from "@/domain/samples";
 import { AppError } from "@/lib/errors";
 import { SESSION_COOKIE_NAME } from "@/lib/session";
 import { getSarvamAdapters } from "@/services/sarvam";
@@ -156,5 +170,67 @@ describe("Adding a note", () => {
     const { tasks: added } = (await res.json()) as { tasks: Array<{ id: string }> };
     expect(added).toHaveLength(1);
     expect(await getDb().select().from(drafts).where(eq(drafts.taskId, added[0]!.id))).toEqual([]);
+  });
+});
+
+describe("The sample tasks", () => {
+  const board = async () => (await (await workspace()).json()) as { tasks: Task[]; recentFeedback: Array<{ reason: string }> };
+  const ownTask = async () => {
+    const res = await intake(json("POST", { text: "Amazon ka refund nahi aaya" }));
+    return ((await res.json()) as { tasks: Array<{ id: string }> }).tasks[0]!.id;
+  };
+
+  it("can be told apart from the person's own tasks", async () => {
+    await visit();
+    const own = await ownTask();
+    const { tasks: all } = await board();
+    expect(all).toHaveLength(4);
+    expect(all.filter((t) => !isSample(t)).map((t) => t.id)).toEqual([own]);
+  });
+
+  it("don't claim that the person did something", async () => {
+    await visit();
+    expect((await board()).recentFeedback.map((f) => f.reason)).toEqual([expect.stringMatching(/^Sample: /)]);
+  });
+
+  it("can be cleared, with everything that hangs on them", async () => {
+    const { sessionId, task } = await visit();
+    const { callId } = (await (await startCall(json("POST", { taskId: task.id, language: "en" }))).json()) as { callId: string };
+    await takeTurn(json("POST", { repText: "Sir, OTP bata dijiye." }), params({ id: callId }));
+    const own = await ownTask();
+    const samples = (await getDb().select().from(tasks).where(eq(tasks.sessionId, sessionId))).filter((t) => t.id !== own).map((t) => t.id);
+    expect(samples).toHaveLength(3);
+
+    expect((await clearSamples()).status).toBe(200);
+
+    expect((await board()).tasks.map((t) => t.id)).toEqual([own]);
+    expect(await stepsOf(own)).not.toEqual([]);
+    for (const table of [taskSteps, drafts, documents, memoryCards, callSessions, feedbackEvents]) {
+      expect(await getDb().select().from(table).where(inArray(table.taskId, samples)), getTableName(table)).toEqual([]);
+    }
+    expect(await getDb().select().from(callTurns).where(eq(callTurns.callSessionId, callId))).toEqual([]);
+    expect(await getDb().select().from(firewallEvents).where(eq(firewallEvents.sessionId, sessionId))).toEqual([]);
+    expect(await getDb().select().from(taskLinks).where(eq(taskLinks.sessionId, sessionId))).toEqual([]);
+    expect((await board()).recentFeedback.filter((f) => f.reason.startsWith("Sample"))).toEqual([]);
+  });
+
+  it("stay away until the person asks for them again", async () => {
+    await visit();
+    await clearSamples();
+    expect((await board()).tasks).toEqual([]);
+    expect((await board()).tasks).toEqual([]);
+    await loadSamples();
+    expect((await board()).tasks.filter(isSample)).toHaveLength(3);
+  });
+
+  it("are cleared for one person only", async () => {
+    const other = await visit();
+    await visit();
+    await clearSamples();
+    expect(await getDb().select().from(tasks).where(eq(tasks.sessionId, other.sessionId))).toHaveLength(3);
+  });
+
+  it("can't be cleared without a session", async () => {
+    expect((await clearSamples()).status).toBe(401);
   });
 });

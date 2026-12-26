@@ -128,3 +128,13 @@ Every significant product or technical decision is recorded here with rationale,
 - **Why:** The AI makes up ticket numbers and dates. Saved without a label, they told people to wait three days for a refund that nobody had asked Swiggy for.
 - **Trade-Offs:** "Call Swiggy support" used to be ticked after a call. Now the person ticks it once they've made the real one.
 - **Reversible?** Yes. Once KalNahi can phone a company, a real call can tick the step and keep its ticket number.
+
+---
+
+## ADR-014: Samples Are Labelled, and Recognised by the Note They Came From
+- **Status:** Accepted
+- **Decision:** The three sample tasks carry a "Sample" tag on their card, on their page and in the Finished list. "Clear the samples" removes them and leaves the person's own tasks alone. A task is a sample when its original note is one of the three fixed notes in `src/domain/samples.ts`.
+- **Why:** The samples load on the first visit, so that nobody starts with an empty page. Without a label, a stranger's hospital bill sat next to the person's own tasks and looked just as real.
+- **Alternatives Considered:** An `is_sample` column. It needs a migration of a live database, and samples that people already have would stay unlabelled.
+- **Trade-Offs:** Changing the wording of a sample's note removes the label from samples loaded before the change.
+- **Reversible?** Yes. A column can replace `isSample()` without touching the screens.

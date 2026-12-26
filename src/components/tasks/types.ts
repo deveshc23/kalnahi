@@ -8,6 +8,8 @@ export interface Task {
   status: "intake" | "ready" | "in_progress" | "awaiting_external" | "blocked_safety" | "done";
   priorityScore: number;
   stakesScore: number;
+  /** The note it was made from. */
+  originalInputText: string;
   dueDate: string | null;
   vendorName: string | null;
   referenceId: string | null;
