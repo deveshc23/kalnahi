@@ -43,8 +43,8 @@ Atomically purges all data owned by the current session (`ON DELETE CASCADE`) an
 ### `POST /api/intake`
 Accepts `multipart/form-data` OR `application/json`:
 - `text?: string` (max 4,000 chars)
-- `file?: File` (optional PDF/PNG/JPG/WEBP, max 10 MB, MIME + magic-byte checked)
-- `audio?: File` (optional WebM/WAV/MP3, max 10 MB)
+- `file?: File` (optional PDF/PNG/JPG/WEBP, max 4 MB, MIME + magic-byte checked). The browser makes larger photos smaller before it sends them
+- `audio?: File` (optional WebM/WAV/MP3, max 4 MB together with the file)
 - `languageHint?: "en" | "hi" | "hinglish" | "mr" | "ta"`
 
 **Server Pipeline:**

@@ -13,9 +13,8 @@ import { relayLine } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import { requireSession } from "@/lib/requestSession";
+import { MAX_UPLOAD_BYTES } from "@/lib/upload";
 import { newId, nowIso } from "@/lib/utils";
-
-const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -66,8 +65,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       if (!(rawAudio instanceof File) || rawAudio.size === 0) {
         throw new AppError("INVALID_INPUT", "No audio clip received.", 400);
       }
-      if (rawAudio.size > MAX_AUDIO_BYTES) {
-        throw new AppError("FILE_TOO_LARGE", "Audio clip exceeds 10 MB.", 413);
+      if (rawAudio.size > MAX_UPLOAD_BYTES) {
+        throw new AppError("FILE_TOO_LARGE", "This recording is larger than 4 MB. Record a shorter one.", 413);
       }
       const buf = Buffer.from(await rawAudio.arrayBuffer());
       const stt = await sarvam.speech.transcribe({

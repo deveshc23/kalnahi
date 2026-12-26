@@ -109,3 +109,13 @@ Every significant product or technical decision is recorded here with rationale,
 - **Alternatives Considered:** Only raising the limit to 6,000 (2 of 3 answers usable, 9 to 21 seconds); `response_format: json_object` (2 of 3 usable, and one changed the order number); `reasoning_effort: "low"` (0 of 3 usable).
 - **Trade-Offs:** Sarvam's API reference doesn't list `none` for 105B, although it works. If that changes, answers will be cut off again, and `sarvam_answer_unusable` will show up in the logs.
 - **Reversible?** Yes. It is one setting in `askForJson`.
+
+---
+
+## ADR-012: One Note Is at Most 4 MB, and Photos Are Made Smaller in the Browser
+- **Status:** Accepted
+- **Decision:** A file and a voice note together can be up to 4 MB. The browser turns any photo over 1.5 MB into a JPEG of about 4.5 megapixels before it sends it (`src/lib/photo.ts`). A PDF over 4 MB is refused as soon as it is added, with a hint to add a photo of the page instead.
+- **Why:** Vercel refuses a request over 4.5 MB before KalNahi sees it. The old limit of 10 MB let an ordinary phone photo through, and it then failed with "That didn't work. Try again."
+- **Alternatives Considered:** Uploading straight to file storage. That would keep people's bills on a server, which ADR-006 rules out.
+- **Trade-Offs:** Very small print on a large poster could get lost. An A4 page keeps about 200 dots per inch, which is enough to read a bill.
+- **Reversible?** Yes. Both limits are constants.

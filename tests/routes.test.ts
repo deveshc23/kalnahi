@@ -77,6 +77,14 @@ describe("Adding a note", () => {
     expect(await getDb().select().from(tasks).where(eq(tasks.originalInputText, TWO_PROBLEMS))).toEqual([]);
   });
 
+  it("refuses a file that wouldn't get through on Vercel, wherever it runs", async () => {
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array(4.2 * 1024 * 1024)], "scan.pdf", { type: "application/pdf" }));
+    const res = await intake(new Request("http://localhost/api", { method: "POST", body: form }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ error: { code: "FILE_TOO_LARGE", message: expect.stringMatching(/4 MB/) } });
+  });
+
   it("saves a task that needs no message without one", async () => {
     const plan: TaskDecompositionResult = {
       tasks: [

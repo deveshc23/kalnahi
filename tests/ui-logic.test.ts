@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { groupLinkedTasks } from "@/domain/taskGroups";
 import { buildGreeting, buildRefusal } from "@/domain/callScripts";
 import { evaluateFirewallVerdict } from "@/domain/firewall";
 import { SUPPORTED_LANGUAGE_CODES } from "@/domain/languages";
 import { DEFAULT_POLICY_WEIGHTS, applyFeedbackSignal, computeUiPolicy } from "@/domain/policyEngine";
 import { nameSecret } from "@/domain/plainLanguage";
-import { checkUpload } from "@/lib/upload";
+import { request } from "@/lib/api";
+import { shrinkPhoto } from "@/lib/photo";
+import { checkNoteSize, checkUpload } from "@/lib/upload";
 import { fixedLine, fixedLineForBoth, relayLine } from "@/services/sarvam/fixedLine";
 import { createMockSarvamAdapters } from "@/services/sarvam/mock";
 import { formatDue } from "@/lib/utils";
@@ -292,12 +294,48 @@ describe("Checking a file before it is uploaded", () => {
   const file = (name: string, type: string, size: number) => ({ name, type, size });
   it("accepts bills and photos", () => {
     expect(checkUpload(file("bill.pdf", "application/pdf", 5_000))).toBeNull();
-    expect(checkUpload(file("photo.jpg", "image/jpeg", 5_000_000))).toBeNull();
+  });
+  it("accepts a large photo, because it is made smaller before it is sent", () => {
+    expect(checkUpload(file("photo.jpg", "image/jpeg", 9_000_000))).toBeNull();
   });
   it("explains what is wrong and what would work", () => {
     expect(checkUpload(file("setup.exe", "application/x-msdownload", 10))).toMatch(/PDF, PNG, JPG or WEBP/);
-    expect(checkUpload(file("scan.pdf", "application/pdf", 14 * 1024 * 1024))).toMatch(/14 MB.*10 MB/);
+    expect(checkUpload(file("scan.pdf", "application/pdf", 14 * 1024 * 1024))).toMatch(/14 MB.*4 MB.*photo of the page/);
+    expect(checkUpload(file("scan.pdf", "application/pdf", 4.02 * 1024 * 1024))).toMatch(/is 4\.1 MB/);
     expect(checkUpload(file("empty.pdf", "application/pdf", 0))).toMatch(/empty/);
+  });
+});
+
+describe("Sending a note with a file", () => {
+  const MB = 1024 * 1024;
+  const bill = { name: "bill.pdf", size: 3 * MB };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends what fits in one request", () => {
+    expect(checkNoteSize(bill, { size: 0.5 * MB })).toBeNull();
+    expect(checkNoteSize(null, null)).toBeNull();
+  });
+  it("says what to do when it doesn't fit", () => {
+    expect(checkNoteSize({ name: "photo.jpg", size: 6 * MB }, null)).toMatch(/photo\.jpg is 6 MB.*4 MB/);
+    expect(checkNoteSize(null, { size: 5 * MB })).toMatch(/voice note is too long/);
+    expect(checkNoteSize(bill, { size: 2 * MB })).toMatch(/too large to send together/);
+  });
+  it("leaves small photos and PDFs as they are", async () => {
+    const small = new File([new Uint8Array(1000)], "photo.png", { type: "image/png" });
+    const pdf = new File([new Uint8Array(2 * MB)], "bill.pdf", { type: "application/pdf" });
+    expect(await shrinkPhoto(small)).toBe(small);
+    expect(await shrinkPhoto(pdf)).toBe(pdf);
+  });
+  it("sends the original when the browser can't open the photo", async () => {
+    vi.stubGlobal("createImageBitmap", async () => {
+      throw new DOMException("The source image could not be decoded.", "InvalidStateError");
+    });
+    const photo = new File([new Uint8Array(3 * MB)], "photo.jpg", { type: "image/jpeg" });
+    expect(await shrinkPhoto(photo)).toBe(photo);
+  });
+  it("explains it when the host refuses the size before KalNahi sees it", async () => {
+    vi.stubGlobal("fetch", async () => new Response("Request Entity Too Large\n\nFUNCTION_PAYLOAD_TOO_LARGE", { status: 413 }));
+    await expect(request("/api/intake")).rejects.toMatchObject({ status: 413, message: expect.stringMatching(/too large to send/i) });
   });
 });
 

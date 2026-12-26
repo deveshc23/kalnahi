@@ -180,7 +180,7 @@ flowchart LR
 | **Cross-Session Data Leak (IDOR)** | Every DB query scopes by `session_id` read from an **HttpOnly, SameSite=Lax, HMAC-signed cookie** (never trusting client-sent `session_id` in body!) |
 | **Prompt Injection (Malicious PDF / Rep Script)** | Untrusted document text & rep utterances placed inside delimited prompt roles; `Sarvam Prism` runs as an **independent System-1 firewall** outside the dialogue generator |
 | **Sensitive Data Leakage (OTP / Aadhaar / PAN)** | Regex pre-screen + `Prism` semantic gate block outbound sensitive data; raw uploaded files **never persisted** in V1; PII redactor masks digits in logs |
-| **Malicious File Uploads** | Magic-byte / MIME allowlist (`pdf`, `png`, `jpg`, `webp`), 10 MB hard limit, zero execution/serving of uploaded binaries |
+| **Malicious File Uploads** | Magic-byte / MIME allowlist (`pdf`, `png`, `jpg`, `webp`), 4 MB hard limit, zero execution/serving of uploaded binaries |
 | **SQL Injection / XSS** | Parameterized Drizzle ORM queries only; React JSX escaping; zero `dangerouslySetInnerHTML` |
 | **Credit Exhaustion / Abuse** | Per-session sliding-window rate limits on live AI & audio routes + explicit payload length caps |
 | **CORS / CSRF** | Same-origin App Router routes + `SameSite=Lax` cookie + origin header check on mutating API calls |

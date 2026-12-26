@@ -85,7 +85,7 @@ Working adults (18–50) and older adults (60+) abandon everyday real-world task
 
 - **Latency:** Mock mode turns < 600ms; live LLM/Prism turn target < 3.5s (with visible progressive status: *Listening → Checking Safety → Thinking → Speaking*).
 - **Accessibility:** WCAG AA contrast; dynamic font-size scaling (`1.0x` → `1.2x` when adaptation favors clarity); full keyboard navigation; `aria-live` announcements on firewall alerts.
-- **Security & Privacy:** Server-side API keys only; strict MIME & size validation (max 10 MB uploads); zero persistent raw sensitive documents in V1; PII redaction helper for logs; rate limiting on live AI endpoints; strict parameterized DB queries via Drizzle ORM.
+- **Security & Privacy:** Server-side API keys only; strict MIME & size validation (max 4 MB uploads); zero persistent raw sensitive documents in V1; PII redaction helper for logs; rate limiting on live AI endpoints; strict parameterized DB queries via Drizzle ORM.
 - **Responsive Design:** Clean desktop split view (Task/Draft/Call + `Prism` Firewall HUD) and single-column tabbed flow on mobile (`375px+`).
 - **Maintainability:** Clean separation between `ui/`, `domain/`, `services/sarvam/`, and `db/`; zero duplicated mock conditionals outside adapter factory.
 
@@ -94,7 +94,7 @@ Working adults (18–50) and older adults (60+) abandon everyday real-world task
 ## 7. Edge Cases, Error & Empty States
 
 - **No tasks yet (blank new session):** Friendly minimal empty state with 3 one-click starter chips (*"Dispute delayed order"*, *"Decode confusing bill"*, *"Reschedule clinic call"*) + clear mic/upload CTA.
-- **Unsupported or oversized file (>10 MB or `.exe`/`.zip`):** Rejected cleanly at client + server with human message listing accepted types (`PDF, PNG, JPG, WEBP`).
+- **Unsupported or oversized file (a PDF over 4 MB, or `.exe`/`.zip`):** Rejected cleanly at client + server with human message listing accepted types (`PDF, PNG, JPG, WEBP`).
 - **Blurry / unreadable document:** `Document AI` confidence below threshold → shows partial extracted fields with *"Couldn't read clearly — confirm these details or describe via voice"* prompt instead of hallucinating numbers.
 - **Microphone denied / unavailable:** Graceful fallback to text-turn input inside the live call screen so judges without a mic can still test the entire call + `Prism` firewall.
 - **Sarvam API timeout / 429 / out of credits:** Typed error boundary surfaces a clean actionable banner (*"Live Sarvam API credits exhausted / unavailable — retry or switch to Demo Simulation"*), never a white crash screen.
