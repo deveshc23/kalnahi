@@ -8,9 +8,10 @@ import { AdaptationDiffToast, type AdaptationDiff } from "@/components/adaptive/
 import { AdaptationTrace } from "@/components/adaptive/AdaptationTrace";
 import { describeChange } from "@/components/adaptive/diff";
 import { AppHeader } from "@/components/AppHeader";
-import { DocumentPanel, documentHeading } from "@/components/tasks/DocumentPanel";
+import { DocumentPanel, documentNoun } from "@/components/tasks/DocumentPanel";
 import { DraftEditor } from "@/components/tasks/DraftEditor";
 import { NextMove } from "@/components/tasks/NextMove";
+import { SecondOpinion, useSecondOpinion } from "@/components/tasks/SecondOpinion";
 import { StepList } from "@/components/tasks/StepList";
 import { parseJson, type TaskDetail, type TaskLink, type TaskStep } from "@/components/tasks/types";
 import { button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export default function TaskPage() {
   const [unfolded, setUnfolded] = useState<ReadonlySet<SectionId>>(new Set());
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLElement | null>>>({});
 
+  const secondOpinion = useSecondOpinion(taskId);
   useAdaptivePolicy(data?.uiPolicy);
   const dismissDiff = useCallback(() => setDiff(null), []);
 
@@ -184,7 +186,19 @@ export default function TaskPage() {
       ),
     },
     ...(doc
-      ? [{ id: "document" as const, tab: "Bill", title: documentHeading(doc.docType), body: <DocumentPanel doc={doc} /> }]
+      ? [
+          {
+            id: "document" as const,
+            tab: "Bill",
+            title: `What the ${documentNoun(doc.docType)} says`,
+            body: (
+              <div className="space-y-10">
+                <DocumentPanel doc={doc} />
+                <SecondOpinion state={secondOpinion} subject={documentNoun(doc.docType)} heading="h3" />
+              </div>
+            ),
+          },
+        ]
       : []),
     ...(draft
       ? [
@@ -299,6 +313,8 @@ export default function TaskPage() {
           </ul>
         </section>
       )}
+
+      {!doc && <SecondOpinion state={secondOpinion} subject="task" heading="h2" />}
 
       <section aria-labelledby="limits-title">
         <h2 id="limits-title" className="text-xl">

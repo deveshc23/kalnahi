@@ -42,12 +42,14 @@ export default function CallPage() {
   const task = detail?.task;
   const otherSide = task?.vendorName?.split(/\s*\/\s*/)[0]?.trim() || "the support rep";
   const about = [task?.referenceId, task?.amountInr ? formatInr(task.amountInr) : null].filter(Boolean).join(", ");
+  const lastTurn = call.turns.at(-1);
   const repLines = call.turns.filter((t) => t.speaker === "rep").length;
   const held = call.pending ? (call.pending.action === "HARD_BLOCK" ? "stop" : "ask") : null;
   const ended = call.phase === "ended";
   // On a phone, a pending decision gets the whole screen: the cut line, their words, and the choice.
   const makeRoom = held !== null;
   const working = call.phase === "listening" || call.phase === "checking" || call.phase === "thinking";
+  const busy = working || call.phase === "connecting";
 
   function changeLanguage(language: SupportedLanguage) {
     if (repLines > 0 && !ended) setNextLanguage(language);
@@ -69,13 +71,6 @@ export default function CallPage() {
             <span className="max-sm:hidden">Back to the task</span>
           </Link>
           <div className="flex gap-2">
-            <LanguageSelect
-              label="Language of the call"
-              value={call.language}
-              disabled={working || call.phase === "connecting"}
-              onChange={changeLanguage}
-              className={makeRoom ? "max-lg:hidden" : undefined}
-            />
             {!ended && (
               <button
                 type="button"
@@ -123,7 +118,29 @@ export default function CallPage() {
         )}
 
         <div className="mt-1 sm:mt-3">
-          <PhoneLine phase={call.phase} held={held} otherSide={otherSide} />
+          <PhoneLine
+            phase={call.phase}
+            held={held}
+            otherSide={otherSide}
+            relaying={call.repLanguage !== call.language}
+            hidePickersOnPhone={makeRoom}
+            kalnahiSpeaks={
+              <LanguageSelect
+                label="Language KalNahi speaks for you"
+                value={call.language}
+                disabled={busy || held !== null}
+                onChange={changeLanguage}
+              />
+            }
+            otherSideSpeaks={
+              <LanguageSelect
+                label={`Language ${otherSide} speaks`}
+                value={call.repLanguage}
+                disabled={busy || held !== null || ended}
+                onChange={call.chooseRepLanguage}
+              />
+            }
+          />
         </div>
 
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-x-10 gap-y-3 sm:mt-2 sm:gap-y-4 lg:grid lg:grid-cols-[7fr_4fr]">
@@ -188,7 +205,7 @@ export default function CallPage() {
                 <DecisionPanel
                   key={call.pending.eventId}
                   verdict={call.pending}
-                  utterance={call.turns.at(-1)?.originalText ?? ""}
+                  utterance={[lastTurn?.originalText, lastTurn?.translatedText].filter(Boolean).join(" ")}
                   busy={working}
                   onDecide={(decision) => void call.decide(decision)}
                 />
@@ -197,7 +214,7 @@ export default function CallPage() {
                   mode={call.mode}
                   onModeChange={call.setMode}
                   otherSide={otherSide}
-                  disabled={!call.connected || working || call.phase === "connecting"}
+                  disabled={!call.connected || busy}
                   wrapUp={repLines >= REP_LINES_BEFORE_WRAP_UP}
                   onSimulate={() => void call.repSpeaks({ simulate: true })}
                   onText={(text) => call.repSpeaks({ text })}
@@ -209,10 +226,10 @@ export default function CallPage() {
                 />
               )}
 
-              {!call.outcome && !call.pending && (call.voiceless || (mockMode && demoNote(call.mode, call.language))) && (
+              {!call.outcome && !call.pending && (call.voiceless || (mockMode && demoNote(call.mode, [call.language, call.repLanguage]))) && (
                 <p className="mt-3 text-sm text-ink-2">
                   {call.voiceless && "This browser has no voice for this language, so read along above. "}
-                  {mockMode && demoNote(call.mode, call.language)}
+                  {mockMode && demoNote(call.mode, [call.language, call.repLanguage])}
                 </p>
               )}
             </div>
@@ -224,10 +241,13 @@ export default function CallPage() {
 }
 
 /** What the scripted demo can't do, said where it matters. */
-function demoNote(mode: RepMode, language: SupportedLanguage): string | null {
-  if (mode === "human_mic") return "The demo can't hear you, so the microphone uses a sample line. Typed lines go through the same OTP and PIN rules as a live call.";
-  if (SCRIPTED_LANGUAGES.includes(language)) return null;
-  return `The demo is scripted in Hinglish. Live calls use ${LANGUAGE_NAMES[language]}.`;
+function demoNote(mode: RepMode, languages: SupportedLanguage[]): string | null {
+  if (mode === "human_mic") {
+    return "The demo can't hear you, so the microphone uses a sample line. Typed lines go through the same OTP and PIN rules as a live call.";
+  }
+  const unscripted = [...new Set(languages)].filter((l) => !SCRIPTED_LANGUAGES.includes(l));
+  if (unscripted.length === 0) return null;
+  return `The demo is scripted in Hinglish, Hindi and English. Live calls use ${unscripted.map((l) => LANGUAGE_NAMES[l]).join(" and ")}.`;
 }
 
 function summarise(turns: CallTurn[]): string {

@@ -8,7 +8,8 @@ const BUILT_ON = [
   ["Dictate", "turns your voice note into clean text"],
   ["Saaras v4", "writes down what the other side says on a call"],
   ["Bulbul v4", "speaks the recaps and the replies"],
-  ["Mayura", "puts KalNahi's greeting and refusals into the language of the call"],
+  ["Mayura", "translates both ways when the two sides of a call speak different languages"],
+  ["Token Factory", "gives your bill a second opinion from a different model"],
 ] as const;
 
 export function AppFooter() {

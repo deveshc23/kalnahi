@@ -6,6 +6,13 @@ interface PhoneLineProps {
   /** Set while Prism is holding the call. */
   held: "stop" | "ask" | null;
   otherSide: string;
+  /** The language picker for each end of the line. */
+  kalnahiSpeaks: React.ReactNode;
+  otherSideSpeaks: React.ReactNode;
+  /** The two ends speak different languages. */
+  relaying: boolean;
+  /** On a phone, leave the room to a pending decision. */
+  hidePickersOnPhone: boolean;
 }
 
 const STAGES: ReadonlyArray<{ phase: CallPhase; label: string }> = [
@@ -31,7 +38,15 @@ function announce(phase: CallPhase, held: PhoneLineProps["held"]): string {
 }
 
 /** The line between KalNahi and the other side. It waves when someone talks, and is cut when Prism says stop. */
-export function PhoneLine({ phase, held, otherSide }: PhoneLineProps) {
+export function PhoneLine({
+  phase,
+  held,
+  otherSide,
+  kalnahiSpeaks,
+  otherSideSpeaks,
+  relaying,
+  hidePickersOnPhone,
+}: PhoneLineProps) {
   const live = phase === "listening" || phase === "speaking" || phase === "connecting";
   const stageIndex = STAGES.findIndex((s) => s.phase === phase);
 
@@ -79,19 +94,24 @@ export function PhoneLine({ phase, held, otherSide }: PhoneLineProps) {
       <p role="status" className="sr-only">
         {announce(phase, held)}
       </p>
-      <div className="min-h-7 sm:mt-1" aria-hidden="true">
-        {stageIndex >= 0 && !held ? (
-          <ol className="flex flex-wrap gap-x-6">
-            {STAGES.map((stage, i) => (
-              <li key={stage.phase} className={cn(i === stageIndex ? "font-bold" : "text-ink-3", i !== stageIndex && "max-sm:hidden")}>
-                {stage.label}
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className={cn("font-bold", held === "stop" && "text-stop")}>{announce(phase, held)}</p>
-        )}
+      <div className="grid grid-cols-2 items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_auto_1fr]">
+        <div className={cn(hidePickersOnPhone && "max-lg:hidden")}>{kalnahiSpeaks}</div>
+        <div className="min-h-7 max-sm:order-last max-sm:col-span-2 sm:text-center" aria-hidden="true">
+          {stageIndex >= 0 && !held ? (
+            <ol className="flex flex-wrap gap-x-6 sm:justify-center">
+              {STAGES.map((stage, i) => (
+                <li key={stage.phase} className={cn(i === stageIndex ? "font-bold" : "text-ink-3", i !== stageIndex && "max-sm:hidden")}>
+                  {stage.label}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className={cn("font-bold", held === "stop" && "text-stop")}>{announce(phase, held)}</p>
+          )}
+        </div>
+        <div className={cn("justify-self-end", hidePickersOnPhone && "max-lg:hidden")}>{otherSideSpeaks}</div>
       </div>
+      {relaying && phase !== "ended" && !held && <p className="text-center text-ink-2 max-sm:hidden">Mayura translates both ways.</p>}
     </div>
   );
 }

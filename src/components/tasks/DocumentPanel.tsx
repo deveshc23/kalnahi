@@ -6,11 +6,11 @@ import { parseJson, type TaskDocument } from "./types";
 /** Below this, KalNahi says it isn't sure instead of presenting a guess as fact. */
 const CLEAR_ENOUGH = 0.7;
 
-export function documentHeading(docType: string): string {
-  if (docType === "bill" || docType === "medical") return "What the bill says";
-  if (docType === "notice") return "What the notice says";
-  if (docType === "receipt") return "What the receipt says";
-  return "What the document says";
+/** What to call a document in a sentence. */
+export function documentNoun(docType: string): "bill" | "notice" | "receipt" | "document" {
+  if (docType === "bill" || docType === "medical") return "bill";
+  if (docType === "notice" || docType === "receipt") return docType;
+  return "document";
 }
 
 export function DocumentPanel({ doc }: { doc: TaskDocument }) {

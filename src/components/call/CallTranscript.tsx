@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Volume2 } from "lucide-react";
 import { button } from "@/components/ui/button";
 import { Struck } from "@/components/ui/Struck";
-import { LANGUAGE_TO_BCP47, type SupportedLanguage } from "@/domain/languages";
+import { LANGUAGE_NAMES, LANGUAGE_TO_BCP47, type SupportedLanguage } from "@/domain/languages";
 import type { CallTurn } from "@/hooks/useLiveCall";
 import { cn } from "@/lib/utils";
 
@@ -36,7 +36,8 @@ export function CallTranscript({ turns, language, otherSide, waitingFor, heldTur
     return () => observer.disconnect();
   }, []);
 
-  const lang = language === "hinglish" ? "hi-Latn" : LANGUAGE_TO_BCP47[language];
+  // Hinglish readers get translations in English.
+  const readingLanguage: SupportedLanguage = language === "hinglish" ? "en" : language;
 
   return (
     <div
@@ -63,13 +64,26 @@ export function CallTranscript({ turns, language, otherSide, waitingFor, heldTur
               </p>
 
               {turn.firewallStatus === "BLOCKED" ? (
-                <Struck on drawOnMount tone="stop" lang={lang} className="mt-0.5 text-lg">
+                <Struck on drawOnMount tone="stop" lang={langOf(turn, language)} className="mt-0.5 text-lg">
                   {turn.originalText}
                 </Struck>
               ) : (
-                <p lang={lang} className="mt-0.5 text-lg">
+                <p lang={langOf(turn, language)} className="mt-0.5 text-lg">
                   <span className={cn(turn.firewallStatus === "CONFIRM" && "box-decoration-clone bg-board px-1 py-0.5")}>
                     {turn.originalText}
+                  </span>
+                </p>
+              )}
+
+              {turn.translatedText && (
+                <p className="mt-1.5 text-ink-2">
+                  <span className="font-semibold text-ink">
+                    {turn.speaker === "agent"
+                      ? `Said in ${LANGUAGE_NAMES[turn.repLanguage ?? language]}:`
+                      : `In ${LANGUAGE_NAMES[readingLanguage]}:`}
+                  </span>{" "}
+                  <span lang={bcp47(turn.speaker === "agent" ? (turn.repLanguage ?? language) : readingLanguage)}>
+                    {turn.translatedText}
                   </span>
                 </p>
               )}
@@ -102,6 +116,15 @@ export function CallTranscript({ turns, language, otherSide, waitingFor, heldTur
       </ol>
     </div>
   );
+}
+
+function bcp47(language: SupportedLanguage): string {
+  return language === "hinglish" ? "hi-Latn" : LANGUAGE_TO_BCP47[language];
+}
+
+/** The other side's own words are in their language; everything else is in the person's. */
+function langOf(turn: CallTurn, language: SupportedLanguage): string {
+  return bcp47(turn.speaker === "rep" ? (turn.repLanguage ?? language) : language);
 }
 
 function stemFor(turn: CallTurn): string {

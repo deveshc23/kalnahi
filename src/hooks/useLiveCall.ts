@@ -26,6 +26,9 @@ interface TurnRecord {
   speaker: "agent" | "rep" | "system";
   originalText: string;
   firewallStatus: "SAFE" | "CONFIRM" | "BLOCKED";
+  /** On a relayed call: their line in the person's language, or what they heard KalNahi say. */
+  translatedText?: string | null;
+  repLanguage?: SupportedLanguage;
 }
 
 export interface CallTurn extends TurnRecord {
@@ -80,6 +83,11 @@ const CALM: PrismScores = {
   confidence: 0.96,
 };
 
+/** On a relayed call the other side hears the translation, so replays must use its language too. */
+function withVoice(turn: TurnRecord, audio: SpokenLine | null, language: SupportedLanguage, pace?: number): SpokenLine | null {
+  return audio && { ...audio, language: turn.translatedText && turn.repLanguage ? turn.repLanguage : language, pace };
+}
+
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
@@ -88,6 +96,9 @@ function messageOf(err: unknown, fallback: string): string {
 export function useLiveCall(taskId: string) {
   const [callId, setCallId] = useState<string | null>(null);
   const [language, setLanguage] = useState<SupportedLanguage>("hinglish");
+  const [repLanguage, setRepLanguage] = useState<SupportedLanguage>("hinglish");
+  /** Set once someone picks it. Until then the other side speaks the language of the call. */
+  const pickedRepLanguage = useRef<SupportedLanguage | null>(null);
   const [mode, setMode] = useState<RepMode>("ai_rep_sim");
   const [policy, setPolicy] = useState<ComputedUiPolicy | null>(null);
   const [turns, setTurns] = useState<CallTurn[]>([]);
@@ -124,10 +135,16 @@ export function useLiveCall(taskId: string) {
       setLearned(null);
       setTurns([]);
       try {
-        const call = await postJson<StartResponse>("/api/calls", { taskId, mode: nextMode, language: nextLanguage });
-        const line = call.audio && { ...call.audio, language: call.language, pace: call.uiPolicy.voicePace };
+        const call = await postJson<StartResponse>("/api/calls", {
+          taskId,
+          mode: nextMode,
+          language: nextLanguage,
+          repLanguage: pickedRepLanguage.current ?? undefined,
+        });
+        const line = withVoice(call.openingTurn, call.audio, call.language, call.uiPolicy.voicePace);
         setCallId(call.callId);
         setLanguage(call.language);
+        setRepLanguage(pickedRepLanguage.current ?? call.language);
         setPolicy(call.uiPolicy);
         setTurns([{ ...call.openingTurn, audio: line ?? undefined }]);
         setStartedAt(Date.now());
@@ -173,12 +190,16 @@ export function useLiveCall(taskId: string) {
       if ("clip" in input) {
         const form = new FormData();
         form.append("audio", input.clip.blob, input.clip.fileName);
+        form.append("repLanguage", repLanguage);
         turn = await request<TurnResponse>(url, { method: "POST", body: form });
       } else {
-        turn = await postJson<TurnResponse>(url, "text" in input ? { repText: input.text } : { autoSimulateRep: true });
+        turn = await postJson<TurnResponse>(url, {
+          ...("text" in input ? { repText: input.text } : { autoSimulateRep: true }),
+          repLanguage,
+        });
       }
 
-      const line = turn.audio && { ...turn.audio, language, pace: policy?.voicePace };
+      const line = turn.agentTurn && withVoice(turn.agentTurn, turn.audio, language, policy?.voicePace);
       const reply = turn.agentTurn && {
         ...turn.agentTurn,
         audio: line ?? undefined,
@@ -202,8 +223,11 @@ export function useLiveCall(taskId: string) {
     setError(null);
     setWorking("thinking");
     try {
-      const res = await postJson<ResolveResponse>(`/api/calls/${callId}/firewall/${pending.eventId}/resolve`, { decision });
-      const line = res.audio && { ...res.audio, language, pace: res.adaptation.uiPolicy.voicePace };
+      const res = await postJson<ResolveResponse>(`/api/calls/${callId}/firewall/${pending.eventId}/resolve`, {
+        decision,
+        repLanguage,
+      });
+      const line = res.agentTurn && withVoice(res.agentTurn, res.audio, language, res.adaptation.uiPolicy.voicePace);
       setPending(null);
       setVerdict(null);
       setLearned(res.adaptation.reason);
@@ -240,6 +264,11 @@ export function useLiveCall(taskId: string) {
   return {
     phase,
     language,
+    repLanguage,
+    chooseRepLanguage: (next: SupportedLanguage) => {
+      pickedRepLanguage.current = next;
+      setRepLanguage(next);
+    },
     mode,
     setMode,
     policy,

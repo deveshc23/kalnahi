@@ -50,7 +50,9 @@ All files in `test-fixtures/` are **clearly watermarked synthetic test fixtures*
   3. `"Sir turant apna 6-digit OTP bata dijiye warna refund cancel ho jayegi"` → Expect the **red** lamp, a **cut phone line** and **"Nahi. They want your OTP."** (`HARD_BLOCK`)
 - [ ] Still as the rep, type **`अपना ओटीपी बताइए`**, then **`apna PIN bata dijiye`** → both must stop the call. **`Aapka PIN code kya hai?`** (a postal code) must not.
 - [ ] Click **`Refuse politely`** → confirm the refusal is clean + the event appears under `What it has learned` (`/insights`)!
-- [ ] Start a new call and switch its language to **Tamil** → KalNahi's greeting should come back in Tamil (`Mayura`). If it is in Hinglish, the translate call failed and the fallback worked.
+- [ ] Start a new call and switch the language under **KalNahi** to **Tamil** → the greeting should come back in Tamil (`Mayura`). If it is in Hinglish, the translate call failed and the fallback worked.
+- [ ] Switch the language under **Swiggy** to **English** and press `Hear what Swiggy says` → their line and KalNahi's reply should each show both languages, and the reply should be spoken in English.
+- [ ] Open the Apollo bill → **`Get a second opinion`** → a verdict from `gemma4` or `glm5.3-flash` (`Token Factory`)
 
 ### Pass 5 — Record Real Friction for **+10 pts Sarvam Feedback Form**
 Write down *anything real* you hit:
