@@ -109,6 +109,18 @@ describe("Reading a bill with Document AI", () => {
     expect(value?.dueDate).toMatch(/^2026-12-27/);
   });
 
+  it("asks for the last day to act, because the day of a cancelled flight once became the deadline", async () => {
+    await readBill();
+    expect(chats[0]?.messages[0]?.content).toMatch(/dueDate: the last day to pay, reply or claim/);
+  });
+
+  it("has 105B write down what an offer costs before the summary, which once urged a voucher that waives the refund", async () => {
+    await readBill();
+    const prompt = chats[0]?.messages[0]?.content ?? "";
+    expect(prompt).toMatch(/lostByAgreeing: what the person gives up by accepting/);
+    expect(prompt.indexOf('"lostByAgreeing"')).toBeLessThan(prompt.indexOf('"plainSummary"'));
+  });
+
   it("keeps only facts and warnings that the page can show as text", async () => {
     const { value } = await readBill();
     expect(value?.extractedFields).toEqual({ "Total to pay": "₹18,450", "Units used": "412" });

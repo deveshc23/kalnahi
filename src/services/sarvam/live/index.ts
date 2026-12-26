@@ -196,7 +196,8 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
   ) {
     return askForJson({
       system: [
-        "You write clear, respectful, effective Indian consumer/admin messages.",
+        "You write clear, respectful, effective messages for a person in India, to the company, office or person who can solve their problem.",
+        "The person sends it in their own name, so \"I\" is the person and \"you\" is whoever gets it. Write only about taskTitle, even if contextSummary mentions other problems.",
         "NEVER include OTPs, PINs, Aadhaar, or card numbers.",
         `Write it in ${languageForPrompt(language)}. It is sent as it is: use only what you are told, and never write a blank in brackets such as [Your Name].`,
         'Return STRICT JSON ONLY: { "subject": "string or null", "body": "string" }',
@@ -215,13 +216,13 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         const system = [
           "You are KalNahi, an India-first everyday task execution planner.",
           todayInIndia(),
-          "Turn the person's note into 1 to 3 tasks, one for each separate problem. Two companies are two tasks. Several steps with the same company are one task.",
+          "Turn the person's note into 1 to 3 tasks, one for each separate problem. Two companies are two tasks. Several steps with the same company are one task. A decision, a deadline, a late fee or a follow-up is a step in the task it belongs to, never a task of its own.",
           "Return STRICT JSON ONLY matching:",
           `{ "tasks": [{ "tempKey": "t_1", "title": "...", "category": "refund_dispute|notice_decoder|booking_followup|health_admin|general", "priorityScore": 0-100, "stakesScore": 0.0-1.0, "dueWords": "string or null", "dueDate": "YYYY-MM-DD or null", "vendorName": "string or null", "referenceId": "string or null", "amountInr": number or null, "steps": [{ "title": "...", "descriptionPlain": "...", "stepType": "review_doc|send_draft|make_call|confirm_outcome|reminder" }], "memorySummary": "where things stand, in one sentence", "nextAction": "the one thing to do now, starting with a verb", "spokenScript": "a spoken recap in two short sentences", "draft": { "channel": "email|whatsapp|formal_letter", "subject": "string or null", "body": "..." } or null }], "links": [{ "sourceTempKey": "t_1", "targetTempKey": "t_2", "relationType": "depends_on|shares_entity|same_vendor|follow_up_for", "sharedEntity": { "contextNote": "why these belong together" } }] }`,
-          "category: refund_dispute for money to get back or a wrong charge, notice_decoder for a letter to understand, booking_followup for bookings and appointments, health_admin for hospitals, tests and medical claims, otherwise general.",
+          "category: refund_dispute for money to get back, or a bill or charge that looks wrong or too high, notice_decoder for a letter to understand, booking_followup for bookings and appointments, health_admin for hospitals, tests and medical claims, otherwise general.",
           "dueWords: the exact words in the note or document that name a coming day or deadline, such as \"before 15 March\", copied letter for letter. How long something has been late is not a deadline. If there are none, dueWords and dueDate are both null. Never set a target of your own.",
           "stepType: send_draft only for sending the draft, make_call only for a phone call, confirm_outcome for checking the result, reminder for something to do later, otherwise review_doc.",
-          "draft: a message to the company, office or person who can fix this. Write one whenever somebody else is involved, even when a step is a phone call. It is sent exactly as you write it: use only what the note says, leave out what you don't know, and never write a blank in brackets such as [Your Name] or [date]. null only for a chore that involves nobody else.",
+          "draft: a message to the company, office or person who can fix this. Write one whenever somebody else is involved, even when a step is a phone call. It is sent exactly as you write it: use only what the note says, leave out what you don't know, and never write a blank in brackets such as [Your Name] or [date]. If the other side offers less than they owe, ask for the full amount. null only for a chore that involves nobody else.",
           `Write every text in ${languageForPrompt(language)}, straight to the person as "you". Never write "the user" or a tempKey in a text.`,
           `Adapt clarity level (simplicityPref=${simplicityPref.toFixed(2)} — higher means simpler atomic steps and warm plain wording).`,
         ].join("\n");
@@ -248,13 +249,14 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         const printed = documentContext?.dueDate;
         if (first && printed && (!first.dueDate || printed < first.dueDate)) first.dueDate = printed;
 
-        // Now and then 105B plans a call or an email and forgets the message for it.
+        // Now and then 105B plans a dispute, a call or an email and forgets the message for it, or leaves a blank in it.
         const tasks = await Promise.all(
           plan.tasks.map(async (task) => {
-            if (task.draft || !task.steps.some((s) => s.stepType === "send_draft" || s.stepType === "make_call")) return task;
-            const { title, category, vendorName, referenceId, amountInr, memorySummary } = task;
+            const { title, category, vendorName, referenceId, amountInr } = task;
+            const involvesOthers = category === "refund_dispute" || task.steps.some((s) => s.stepType === "send_draft" || s.stepType === "make_call");
+            if (task.draft || !involvesOthers) return task;
             const message = await writeMessage(
-              { taskTitle: title, category, vendorName, referenceId, amountInr, channel: "email", language, tone: "balanced", simplicityPref, contextSummary: memorySummary },
+              { taskTitle: title, category, vendorName, referenceId, amountInr, channel: "email", language, tone: "balanced", simplicityPref, contextSummary: text },
               problem
             );
             return { ...task, draft: { channel: "email" as const, ...message } };
@@ -585,16 +587,18 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
           );
         }
 
+        // Nothing reads lostByAgreeing. Writing it down first keeps 105B from telling people to accept a bad offer.
         const facts = await askForJson({
           system: [
             "You read Indian bills, notices and medical papers for someone who finds them hard.",
             todayInIndia(),
-            'Return STRICT JSON ONLY: { "docType": "bill|notice|receipt|medical|insurance|general", "vendorName": "string|null", "referenceId": "string|null", "amountInr": number|null, "dueDate": "YYYY-MM-DD|null", "extractedFields": { "Label": "value" }, "redFlags": ["..."], "plainSummary": "...", "ocrConfidence": 0.0-1.0 }',
+            'Return STRICT JSON ONLY: { "docType": "bill|notice|receipt|medical|insurance|general", "vendorName": "string|null", "referenceId": "string|null", "amountInr": number|null, "dueDate": "YYYY-MM-DD|null", "extractedFields": { "Label": "value" }, "redFlags": ["..."], "lostByAgreeing": "string|null", "plainSummary": "...", "ocrConfidence": 0.0-1.0 }',
             "amountInr: the total to pay. For a refund, the full amount the person paid, before any deduction.",
             "extractedFields: the 4 to 8 facts that matter most. Labels in plain words, such as \"Total to pay\", and short values, with amounts like ₹18,450. No lists or nested objects.",
             "redFlags: at most 4, worst first, one short sentence each. Only a real problem with money or time: something billed twice, a charge nobody explains, a deduction, a last date. An empty list is fine.",
-            "plainSummary: two short sentences. What this is and how much, then the most important thing to check.",
-            "dueDate: only a date printed on the paper.",
+            "lostByAgreeing: what the person gives up by accepting what the sender offers, such as the right to a cash refund. null if the paper offers nothing.",
+            "plainSummary: two short sentences. What this is and how much, then the most important thing to check. For an offer, that is what they lose by agreeing. Never write that they must accept it.",
+            "dueDate: the last day to pay, reply or claim, if it's printed on the paper. The day of the paper itself, or of a visit or a flight, is not one.",
             `Write the labels, redFlags and plainSummary in ${languageForPrompt(language)}, for someone with no legal or medical training.`,
           ].join("\n"),
           user: text.slice(0, 24_000),

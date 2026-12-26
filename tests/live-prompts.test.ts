@@ -33,6 +33,25 @@ describe("Live prompts", () => {
     expect(everything).toMatch(/Hinglish \(Hindi mixed with English, in Latin letters\)/);
   });
 
+  it("says who writes a message to whom, because one reminded the reader to renew their own passport", async () => {
+    await createLiveSarvamAdapters()
+      .llm.generateDraft({
+        taskTitle: "Renew passport before March",
+        category: "booking_followup",
+        vendorName: null,
+        referenceId: null,
+        amountInr: null,
+        channel: "email",
+        language: "en",
+        tone: "balanced",
+        simplicityPref: 0.4,
+        contextSummary: "I need to renew my passport before March, and my landlord still has my deposit.",
+      })
+      .catch(() => null);
+    expect(sent[0]?.content).toMatch(/The person sends it in their own name/);
+    expect(sent[0]?.content).toMatch(/only about taskTitle/);
+  });
+
   it("tells the call model which language to answer in, whatever the other side speaks", async () => {
     const reply = {
       taskTitle: "Swiggy refund",

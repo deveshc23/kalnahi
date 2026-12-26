@@ -133,6 +133,32 @@ describe("Plans from Sarvam 105B", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("asks for the message by itself when a dispute has none, since there is always somebody to write to", async () => {
+    const [first] = PLAN.tasks;
+    answers = [{ body: answer({ tasks: [{ ...first, draft: null }] }) }, { body: answer({ subject: null, body: "Mera ₹1,899 refund kab aayega?" }) }];
+    expect((await plan()).tasks[0]?.draft?.body).toBe("Mera ₹1,899 refund kab aayega?");
+  });
+
+  it("asks for the message again when it has a blank to fill in, since it is sent as it is", async () => {
+    const [first] = PLAN.tasks;
+    const blank = { ...first, draft: { channel: "email", subject: null, body: "I would like to [accept / reject] this offer." } };
+    answers = [
+      { body: answer({ tasks: [blank] }) },
+      { body: answer({ subject: "Refund", body: "Please refund me.\n[Your Name]" }) },
+      { body: answer({ subject: "Refund for [order ID]", body: "Please refund the full ₹1,899." }) },
+    ];
+    expect((await plan()).tasks[0]?.draft).toEqual({ channel: "email", subject: null, body: "Please refund the full ₹1,899." });
+  });
+
+  it("writes that message from the person's own words, not from a recap that speaks to them", async () => {
+    const [first] = PLAN.tasks;
+    answers = [{ body: answer({ tasks: [{ ...first, memorySummary: "Your refund is late.", draft: null }] }) }, { body: answer({ subject: null, body: "ok" }) }];
+    await plan("Mera Amazon refund nahi aaya");
+    const sent = asked[1]?.messages[1]?.content ?? "";
+    expect(sent).toContain("Mera Amazon refund nahi aaya");
+    expect(sent).not.toContain("Your refund is late.");
+  });
+
   it("doesn't save half a plan when that message can't be written", async () => {
     const [first] = PLAN.tasks;
     const send = { ...first, steps: [{ title: "Message bhejo", descriptionPlain: "", stepType: "send_draft" }], draft: null };
@@ -142,7 +168,7 @@ describe("Plans from Sarvam 105B", () => {
 
   it("accepts a task that needs no message, such as paying a bill", async () => {
     const [first] = PLAN.tasks;
-    answers = [{ body: answer({ tasks: [{ ...first, draft: null }] }) }];
+    answers = [{ body: answer({ tasks: [{ ...first, category: "general", draft: null }] }) }];
     expect((await plan()).tasks[0]?.draft).toBeNull();
     expect(asked).toHaveLength(1);
   });

@@ -48,7 +48,9 @@ const link = z.object({
   sharedEntity: z.record(z.string()).catch({}),
 });
 
-const message = z.object({ subject: optionalText, body: text });
+/** A message is sent as it is, so one with a blank such as [Your Name] or [accept / reject] is no use. */
+const complete = (s: string | null) => !/\[[^\]]+\]/.test(s ?? "");
+const message = z.object({ subject: optionalText.refine(complete).catch(null), body: text.refine(complete) });
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
 
