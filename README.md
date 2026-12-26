@@ -1,4 +1,8 @@
+<img src="public/brand/kalnahi-board.svg" alt="KalNahi: the Hindi word for tomorrow, crossed out" width="320" />
+
 # KalNahi (कल नहीं) — Adaptive Everyday Execution Agent
+
+**Not tomorrow. Today.** KalNahi reads the paperwork, writes the message and makes the call. It never gives out your OTP.
 
 > Built for the **Sarvam Year-End Hackathon** (*Resolution 05: Stop Procrastinating*).
 > *"Not Tomorrow. Dump the bill, notice, or Hinglish voice rant you've been putting off — KalNahi splits intersecting tasks, decodes paperwork, drafts formal follow-ups, negotiates safely with a live **Sarvam Prism** firewall, and learns how you work."*
@@ -23,7 +27,7 @@
 | **Saaras** | `POST /speech-to-text` (`saaras:v4`, `mode=codemix`) | Multilingual & Hinglish voice rant + live call turn transcription |
 | **Bulbul** | `POST /text-to-speech` (`bulbul:v4-flash`) | Adaptive-pace spoken memory recaps and live call replies |
 | **Document AI** | `POST /doc-ai/v1/job/parse` (+ status/results) | Parses bills, notices, hospital discharge PDFs into structured fields & red flags |
-| **Mayura** | `POST /translate` (`mayura:v1`) | Colloquial & code-mixed translation across **10 Indian languages** (Hindi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Odia) + Indian English & Hinglish |
+| **Mayura** | `POST /translate` (`mayura:v1`) | Puts KalNahi's own fixed call lines (the greeting and every refusal) into the language of the call: Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Marathi, Punjabi or Odia. Hindi, English and Hinglish are written by hand. |
 
 ### Supported Languages (`src/domain/languages.ts`)
 10 scheduled Indian languages natively powered by Sarvam's `saaras:v4`, `bulbul:v4-flash`, and `mayura:v1`:
@@ -46,7 +50,14 @@ Works completely offline with zero external keys or API credits, using local SQL
 ```bash
 npm run dev
 ```
-Open `http://localhost:3000` — 3 realistic Indian scenarios load automatically. Click **Call** on the Swiggy refund card and tap **Next AI Support Rep Turn** 3 times to watch the **Sarvam Prism** firewall catch the retention stall and **HARD-BLOCK** the OTP trap!
+Open `http://localhost:3000` and three sample tasks load by themselves. On the Swiggy refund, press **Start call**, then **Hear what Swiggy says** three times. **Sarvam Prism** lets the first line through, asks you about the ₹500 voucher, and cuts the line when they want your OTP.
+
+Then open any task and press **Explain simpler**. The page changes to one step at a time, in larger text, with a slower voice.
+
+> **Already have a `.env` with a live key or a remote database?** `npm run dev` will use it. To stay offline and spend no credits, run:
+> ```bash
+> MOCK_MODE=true DATABASE_URL=file:./data/kalnahi.db npm run dev
+> ```
 
 ### Option 2: Live Sarvam AI Mode (`MOCK_MODE=false`)
 Edit `.env.local` (never commit `.env.local`!):
@@ -72,6 +83,7 @@ npm run build
 ## Documentation Suite
 
 Full product discovery, PRD, architecture diagrams, DB ERD, API specs, roadmap, and ADRs live in [`docs/`](./docs):
+- `docs/BRAND.md` — logo, colour, type, voice, motion, and the video storyboard
 - `docs/PRODUCT_SPEC.md`
 - `docs/PRD.md`
 - `docs/TECH_STACK.md`

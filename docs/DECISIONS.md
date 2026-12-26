@@ -71,3 +71,22 @@ Every significant product or technical decision is recorded here with rationale,
 - **Alternatives Considered:** Hardcoding mock `if` branches in routes/UI (rejected — messy and bug-prone).
 - **Trade-Offs:** Requires keeping mock response shapes strictly synced with live API schemas (enforced by shared Zod validation).
 - **Reversible?** Permanent architectural standard.
+
+---
+
+## ADR-008: One Line as the Brand, and Colour Only for Meaning
+- **Status:** Accepted
+- **Decision:** Build the identity on the *shirorekha*, the line that finishes a Hindi word. It strikes out कल in the logo, fills in as steps get done, joins linked tasks, and is the phone line on calls. Yellow means "your move", red means "refused", green means "safe". Type is **Anek**, self-hosted and split by script. Details are in `docs/BRAND.md`.
+- **Why:** The product and the firewall both come down to saying *nahi*, so one gesture can carry both. Prism's three verdicts map directly to signal colours. Anek covers all 10 languages plus Latin in one family.
+- **Alternatives Considered:** Saffron on cream (its orange was almost the same as the firewall's "confirm" amber); `next/font/google` (needs the network at build time, which already broke a build); Noto per script (ten families that don't match).
+- **Trade-Offs:** About 1 MB of font files in the repository. A page downloads only the scripts it shows.
+- **Reversible?** Yes. Colours, type and motion are tokens in `src/app/globals.css`.
+
+---
+
+## ADR-009: KalNahi's Greeting and Refusals Are Fixed Lines
+- **Status:** Accepted
+- **Decision:** The opening line and every refusal come from `src/domain/callScripts.ts`, chosen by what was asked: a secret, pressure, a part refund, or a payment. Hindi, English and Hinglish are written by hand. Mayura translates the rest, and KalNahi falls back to Hinglish if the translation fails or loses the reference number.
+- **Why:** A refusal must not depend on a language model. One generic reply also answered a voucher offer with a line about OTPs.
+- **Trade-Offs:** One extra translate request for the greeting and for each refusal, only in the nine languages without a written script.
+- **Reversible?** Yes. Add a language to `callScripts.ts` and Mayura is no longer called for it.

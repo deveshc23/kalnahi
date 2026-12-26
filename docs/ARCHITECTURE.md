@@ -66,7 +66,7 @@ The `GET /api/workspace` and `GET /api/tasks/[id]` responses include the compute
   "confirmThreshold": 0.48
 }
 ```
-The UI applies CSS custom properties (`--font-scale`, `--card-padding`, progressive disclosure depth) smoothly from `uiPolicy`. No manual toggle switches exist anywhere.
+`useAdaptivePolicy` applies this to the whole page: `--font-scale` on `<html>` (every size is in `rem`), `data-density` for letter width and layout, and `stepGranularity` for how much is shown at once. `guided` shows one step and folds the rest away. No manual toggle switches exist anywhere.
 
 ### State, Loading, Error & Empty States
 - Server Components for initial page hydration + lightweight React client state / hooks (`useIntake`, `useLiveCall`, `usePolicyFeedback`). No heavy global Redux store needed.
