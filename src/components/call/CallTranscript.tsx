@@ -44,7 +44,7 @@ export function CallTranscript({ turns, language, otherSide, waitingFor, heldTur
       tabIndex={0}
       role="log"
       aria-label="Transcript"
-      className="min-h-32 flex-1 overflow-y-auto overscroll-contain pb-4 pr-2"
+      className="min-h-20 flex-1 overflow-y-auto overscroll-contain pb-4 pr-2"
     >
       <ol className="space-y-5">
         {turns.map((turn) =>

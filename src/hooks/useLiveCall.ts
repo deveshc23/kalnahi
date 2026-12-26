@@ -99,6 +99,8 @@ export function useLiveCall(taskId: string) {
   const [speaking, setSpeaking] = useState(false);
   /** The turn whose sound the browser held back until someone taps. */
   const [heldTurnId, setHeldTurnId] = useState<string | null>(null);
+  /** This browser has no voice for the language, so the call is text only. */
+  const [voiceless, setVoiceless] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const started = useRef(false);
@@ -108,6 +110,7 @@ export function useLiveCall(taskId: string) {
     setSpeaking(true);
     const result = await playAudioResponse(line, () => setSpeaking(false));
     if (result === "blocked") setHeldTurnId(turnId);
+    setVoiceless(result === "unavailable");
   }, []);
 
   const start = useCallback(
@@ -247,6 +250,7 @@ export function useLiveCall(taskId: string) {
     learned,
     outcome,
     heldTurnId,
+    voiceless,
     error,
     setError,
     startedAt,

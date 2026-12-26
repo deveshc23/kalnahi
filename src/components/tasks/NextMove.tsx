@@ -9,6 +9,8 @@ interface NextMoveProps {
   taskId: string;
   steps: TaskStep[];
   memory: MemoryCard | null;
+  /** What the last call settled, such as a ticket number. */
+  callOutcome: string | null;
   /** After a call the memory card also says what to wait for. */
   awaitingReply: boolean;
   policy: ComputedUiPolicy;
@@ -20,9 +22,12 @@ interface NextMoveProps {
 }
 
 /** Where you left off, and the one thing to do now. In guided mode it shows a single step, large. */
-export function NextMove({ taskId, steps, memory, awaitingReply, policy, hasDocument, onOpen, onDone, onReplayed, onSilent }: NextMoveProps) {
+export function NextMove({ taskId, steps, memory, callOutcome, awaitingReply, policy, hasDocument, onOpen, onDone, onReplayed, onSilent }: NextMoveProps) {
   const current = steps.find((s) => s.isCompleted !== 1);
   const guided = policy.stepGranularity === "atomic";
+  const description = (current?.stepType === "confirm_outcome" && callOutcome) || current?.descriptionPlain;
+  /** The standard panel already opens with the outcome. */
+  const repeats = description === memory?.lastSummary;
   const size = guided ? "lg" : "md";
 
   if (!current) {
@@ -31,7 +36,7 @@ export function NextMove({ taskId, steps, memory, awaitingReply, policy, hasDocu
         <h2 id="next-title" className="text-3xl">
           Finished. Today, not tomorrow.
         </h2>
-        <p className="mt-2 text-plate-ink-2">{memory?.lastSummary ?? "Every step is done."}</p>
+        <p className="mt-2 text-plate-ink-2">{callOutcome ?? memory?.lastSummary ?? "Every step is done."}</p>
         <Link href="/" className={button("onStop", "md", "mt-5")}>
           Back to your tasks
         </Link>
@@ -64,7 +69,7 @@ export function NextMove({ taskId, steps, memory, awaitingReply, policy, hasDocu
           <h2 id="next-title" className="mt-1 text-3xl">
             {current.title}
           </h2>
-          <p className="mt-3 max-w-prose text-lg">{current.descriptionPlain}</p>
+          <p className="mt-3 max-w-prose text-lg">{description}</p>
         </>
       ) : (
         <>
@@ -77,7 +82,7 @@ export function NextMove({ taskId, steps, memory, awaitingReply, policy, hasDocu
             </p>
           )}
           <p className="mt-4 text-lg font-bold">{current.title}</p>
-          <p className="max-w-prose">{current.descriptionPlain}</p>
+          {!repeats && <p className="max-w-prose">{description}</p>}
         </>
       )}
       <div className="mt-6 flex flex-wrap gap-3">

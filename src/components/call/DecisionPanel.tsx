@@ -53,21 +53,25 @@ export function DecisionPanel({ verdict, utterance, busy, onDecide }: DecisionPa
           {percent(verdict.probability)} risk, and your limit is {percent(verdict.thresholdUsed)}.
         </span>
       </p>
-      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 sm:mt-4">
         <button
           ref={refuseRef}
           type="button"
           disabled={busy}
           onClick={() => onDecide("BLOCK_AND_DEFLECT")}
-          className={button(stopped ? "onStop" : "primary")}
+          aria-label={money ? "Say no to that" : "Refuse politely"}
+          className={button(stopped ? "onStop" : "primary", "md", "max-sm:flex-1 max-sm:px-2")}
         >
-          {money ? "Say no to that" : "Refuse politely"}
+          <span>
+            {money ? "Say no" : "Refuse"}
+            <span className="max-sm:hidden">{money ? " to that" : " politely"}</span>
+          </span>
         </button>
         <button
           type="button"
           disabled={busy}
           onClick={() => onDecide("TAKE_OVER")}
-          className={button("quiet", "md", stopped ? "bg-stop-deep text-white hover:bg-ink" : "bg-paper")}
+          className={button("quiet", "md", cn("max-sm:flex-1 max-sm:px-2", stopped ? "bg-stop-deep text-white hover:bg-ink" : "bg-paper"))}
         >
           I&apos;ll take over
         </button>
@@ -75,7 +79,11 @@ export function DecisionPanel({ verdict, utterance, busy, onDecide }: DecisionPa
           type="button"
           disabled={busy}
           onClick={() => onDecide("APPROVE_ONCE")}
-          className={button("text", "md", stopped ? "text-white hover:decoration-white/50" : "hover:decoration-ink/40")}
+          className={button(
+            "text",
+            "md",
+            cn("max-sm:w-full", stopped ? "text-white hover:decoration-white/50" : "hover:decoration-ink/40")
+          )}
         >
           Let it pass once
         </button>

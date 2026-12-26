@@ -22,7 +22,7 @@ import { RELATION_LABELS, percent } from "@/domain/plainLanguage";
 import { useAdaptivePolicy, withTransition } from "@/hooks/useAdaptivePolicy";
 import { RequestError, postJson, request } from "@/lib/api";
 import { playAudioResponse, type SpokenLine } from "@/lib/audio";
-import { cn, formatDue, formatInr } from "@/lib/utils";
+import { cn, formatDue, formatInr, formatWhen } from "@/lib/utils";
 
 type SectionId = "steps" | "document" | "message" | "more";
 
@@ -163,6 +163,8 @@ export default function TaskPage() {
   const draft = data.drafts[0];
   const done = steps.filter((s) => s.isCompleted === 1).length;
   const finished = steps.length > 0 && done === steps.length;
+  const settledCalls = data.calls.filter((c) => c.outcomeSummary);
+  const callOutcome = settledCalls[0]?.outcomeSummary ?? null;
   const guided = uiPolicy.density === "guided";
   const due = formatDue(task.dueDate);
   const sendStep = steps.find((s) => s.stepType === "send_draft" && s.isCompleted !== 1);
@@ -172,7 +174,14 @@ export default function TaskPage() {
       id: "steps",
       tab: "Steps",
       title: guided ? "All the steps" : "Steps",
-      body: <StepList steps={steps} granularity={uiPolicy.stepGranularity} onToggle={(s) => void toggleStep(s)} />,
+      body: (
+        <StepList
+          steps={steps}
+          granularity={uiPolicy.stepGranularity}
+          callOutcome={callOutcome}
+          onToggle={(s) => void toggleStep(s)}
+        />
+      ),
     },
     ...(doc
       ? [{ id: "document" as const, tab: "Bill", title: documentHeading(doc.docType), body: <DocumentPanel doc={doc} /> }]
@@ -275,6 +284,22 @@ export default function TaskPage() {
         </section>
       )}
 
+      {settledCalls.length > 0 && (
+        <section aria-labelledby="calls-title">
+          <h2 id="calls-title" className="text-xl">
+            Calls so far
+          </h2>
+          <ul className="mt-2 divide-y divide-rule border-y border-rule">
+            {settledCalls.map((call) => (
+              <li key={call.id} className="py-3">
+                {call.outcomeSummary}
+                {call.endedAt && <span className="block text-sm text-ink-2">{formatWhen(call.endedAt)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-labelledby="limits-title">
         <h2 id="limits-title" className="text-xl">
           On calls for this task
@@ -282,7 +307,8 @@ export default function TaskPage() {
         <p className="mt-2">
           Sarvam Prism scores every line the other side says. KalNahi checks with you at{" "}
           <strong className="font-bold">{percent(uiPolicy.confirmThreshold)}</strong> risk and stops at{" "}
-          <strong className="font-bold">{percent(uiPolicy.hardBlockThreshold)}</strong>. An OTP request is always stopped.
+          <strong className="font-bold">{percent(uiPolicy.hardBlockThreshold)}</strong>. Any mention of an OTP or PIN stops the call,
+          whatever the score.
         </p>
       </section>
 
@@ -330,6 +356,7 @@ export default function TaskPage() {
             taskId={taskId}
             steps={steps}
             memory={memoryCard}
+            callOutcome={callOutcome}
             awaitingReply={task.status === "awaiting_external"}
             policy={uiPolicy}
             hasDocument={Boolean(doc)}

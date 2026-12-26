@@ -78,6 +78,8 @@ export interface TaskDetail {
   documents: TaskDocument[];
   drafts: Draft[];
   memoryCard: MemoryCard | null;
+  /** Newest first. */
+  calls: Array<{ id: string; status: "active" | "ended"; outcomeSummary: string | null; endedAt: string | null }>;
   links: Array<TaskLink & { relatedTask: Pick<Task, "id" | "title" | "category" | "status"> | null }>;
   vendorHistory: { count: number; relatedTitles: string[]; totalRedFlagsInSession: number } | null;
   weights: PolicyWeights;

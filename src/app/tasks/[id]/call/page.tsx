@@ -19,7 +19,7 @@ import { useAdaptivePolicy } from "@/hooks/useAdaptivePolicy";
 import { useLiveCall, type CallTurn, type RepMode } from "@/hooks/useLiveCall";
 import { formatClock } from "@/hooks/useRecorder";
 import { request } from "@/lib/api";
-import { formatInr } from "@/lib/utils";
+import { cn, formatInr } from "@/lib/utils";
 
 /** By now the simulated rep has given a ticket number, so there is nothing left to ask. */
 const REP_LINES_BEFORE_WRAP_UP = 4;
@@ -45,6 +45,8 @@ export default function CallPage() {
   const repLines = call.turns.filter((t) => t.speaker === "rep").length;
   const held = call.pending ? (call.pending.action === "HARD_BLOCK" ? "stop" : "ask") : null;
   const ended = call.phase === "ended";
+  // On a phone, a pending decision gets the whole screen: the cut line, their words, and the choice.
+  const makeRoom = held !== null;
   const working = call.phase === "listening" || call.phase === "checking" || call.phase === "thinking";
 
   function changeLanguage(language: SupportedLanguage) {
@@ -72,6 +74,7 @@ export default function CallPage() {
               value={call.language}
               disabled={working || call.phase === "connecting"}
               onChange={changeLanguage}
+              className={makeRoom ? "max-lg:hidden" : undefined}
             />
             {!ended && (
               <button
@@ -87,7 +90,7 @@ export default function CallPage() {
           </div>
         </div>
 
-        <div className="mt-1">
+        <div className={cn("mt-1", makeRoom && "max-lg:sr-only")}>
           <h1 className="text-2xl sm:text-3xl">
             {ended ? "Called" : "Calling"} {otherSide}
           </h1>
@@ -206,8 +209,11 @@ export default function CallPage() {
                 />
               )}
 
-              {mockMode && !call.outcome && !call.pending && demoNote(call.mode, call.language) && (
-                <p className="mt-3 text-sm text-ink-2">{demoNote(call.mode, call.language)}</p>
+              {!call.outcome && !call.pending && (call.voiceless || (mockMode && demoNote(call.mode, call.language))) && (
+                <p className="mt-3 text-sm text-ink-2">
+                  {call.voiceless && "This browser has no voice for this language, so read along above. "}
+                  {mockMode && demoNote(call.mode, call.language)}
+                </p>
               )}
             </div>
           </div>
@@ -219,7 +225,7 @@ export default function CallPage() {
 
 /** What the scripted demo can't do, said where it matters. */
 function demoNote(mode: RepMode, language: SupportedLanguage): string | null {
-  if (mode === "human_mic") return "The demo can't hear you, so the microphone uses a sample line. Typed lines are checked for real.";
+  if (mode === "human_mic") return "The demo can't hear you, so the microphone uses a sample line. Typed lines go through the same OTP and PIN rules as a live call.";
   if (SCRIPTED_LANGUAGES.includes(language)) return null;
   return `The demo is scripted in Hinglish. Live calls use ${LANGUAGE_NAMES[language]}.`;
 }

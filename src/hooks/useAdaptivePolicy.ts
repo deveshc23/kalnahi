@@ -27,5 +27,8 @@ export function withTransition(update: () => void): void {
     update();
     return;
   }
-  document.startViewTransition(() => flushSync(update));
+  const transition = document.startViewTransition(() => flushSync(update));
+  // The update has happened either way; a resize or a new transition may skip only the animation.
+  transition.ready.catch(() => undefined);
+  transition.finished.catch(() => undefined);
 }
