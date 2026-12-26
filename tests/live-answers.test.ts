@@ -145,10 +145,16 @@ describe("Plans from Sarvam 105B", () => {
     const blank = { ...first, draft: { channel: "email", subject: null, body: "I would like to [accept / reject] this offer." } };
     answers = [
       { body: answer({ tasks: [blank] }) },
-      { body: answer({ subject: "Refund", body: "Please refund me.\n[Your Name]" }) },
+      { body: answer({ subject: "Refund", body: "Please refund [amount]." }) },
       { body: answer({ subject: "Refund for [order ID]", body: "Please refund the full ₹1,899." }) },
     ];
     expect((await plan()).tasks[0]?.draft).toEqual({ channel: "email", subject: null, body: "Please refund the full ₹1,899." });
+  });
+
+  it("drops a signature with a blank name instead of losing the plan over it", async () => {
+    const [first] = PLAN.tasks;
+    answers = [{ body: answer({ tasks: [{ ...first, draft: { channel: "email", subject: null, body: "Please refund me.\n\nRegards,\n[Your Name]" } }] }) }];
+    expect((await plan()).tasks[0]?.draft?.body).toBe("Please refund me.\n\nRegards,");
   });
 
   it("writes that message from the person's own words, not from a recap that speaks to them", async () => {
@@ -181,6 +187,27 @@ describe("Plans from Sarvam 105B", () => {
     const result = await plan("Renew my passport Before 15 March. The Amazon refund is late too.");
     expect(result.tasks.map((t) => t.dueDate?.slice(0, 10) ?? null)).toEqual(["2027-03-15", null, null]);
     expect(result.tasks[0]).not.toHaveProperty("dueWords");
+  });
+
+  describe("on Saturday 26 December", () => {
+    beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-12-26T06:00:00Z"), toFake: ["Date"] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it.each([
+      ["Friday tak", { dueWeekday: "Friday", dueDate: "2026-12-25" }, "2027-01-01"],
+      ["Friday se pehle", { dueWeekday: "Friday", dueBefore: true, dueDate: null }, "2026-12-31"],
+      ["Friday 15 January", { dueWeekday: "Friday", dueDate: "2027-01-15" }, "2027-01-15"],
+      ["before March", { dueWeekday: null, dueBefore: true, dueDate: "2027-03" }, "2027-02-28"],
+      ["by the end of January", { dueWeekday: null, dueBefore: false, dueDate: "2027-01" }, "2027-01-31"],
+      ["फरवरी से पहले", { dueWeekday: null, dueBefore: true, dueDate: "2026-02" }, "2027-01-31"],
+      ["due since 20 December", { dueWeekday: null, dueBefore: false, dueDate: "2026-12-20" }, "2026-12-20"],
+    ])("counts the days for \"%s\" itself, because 105B gets them wrong", async (dueWords, facts, due) => {
+      const [first] = PLAN.tasks;
+      answers = [{ body: answer({ tasks: [{ ...first, dueWords, ...facts }] }) }];
+      const [task] = (await plan(`The bill: ${dueWords}.`)).tasks;
+      expect(task?.dueDate?.slice(0, 10)).toBe(due);
+      expect(Object.keys(task ?? {}).filter((name) => name.startsWith("due"))).toEqual(["dueDate"]);
+    });
   });
 
   describe("about a document that is due on 27 December", () => {
@@ -261,7 +288,7 @@ describe("Rewriting a message", () => {
   });
 
   it("asks again when 105B adds a blank to fill in", async () => {
-    answers = [{ body: answer({ subject: null, body: "நன்றி,\n[உங்கள் பெயர்]" }) }, { body: answer({ subject: null, body: "நன்றி" }) }];
+    answers = [{ body: answer({ subject: null, body: "[உங்கள் பெயர்] நன்றி" }) }, { body: answer({ subject: null, body: "நன்றி" }) }];
     expect((await rewrite("Thank you")).body).toBe("நன்றி");
   });
 

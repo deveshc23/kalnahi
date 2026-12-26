@@ -50,7 +50,8 @@ const link = z.object({
 
 /** A message is sent as it is, so one with a blank such as [Your Name] or [accept / reject] is no use. */
 const complete = (s: string | null) => !/\[[^\]]+\]/.test(s ?? "");
-const message = z.object({ subject: optionalText.refine(complete).catch(null), body: text.refine(complete) });
+const unsigned = (s: string) => s.replace(/\s*\n\s*\[[^\]\n]+\]\s*$/, "");
+const message = z.object({ subject: optionalText.refine(complete).catch(null), body: text.transform(unsigned).refine(complete) });
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
 
@@ -60,8 +61,16 @@ const task = z.object({
   category: z.enum(["refund_dispute", "notice_decoder", "booking_followup", "health_admin", "general"]).catch("general"),
   priorityScore: score(100, 50).transform(Math.round),
   stakesScore: score(1, 0.4),
-  dueDate: day,
   dueWords: optionalText,
+  dueBefore: z.boolean().catch(false),
+  dueWeekday: optionalText,
+  /** The day that is named, or only the month: "2027-03-15" or "2027-03". */
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}/)
+    .transform((v) => v.slice(0, 10))
+    .nullable()
+    .catch(null),
   vendorName: optionalText,
   referenceId: optionalText,
   amountInr: rupees,
@@ -84,6 +93,30 @@ const task = z.object({
     .catch(null),
 });
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/**
+ * The last day that is still in time. 105B reads a deadline well but can't count: on a Saturday it took "by Friday"
+ * for the day before, and "before March" for 31 March. So it only says what the words name, and this counts.
+ */
+function lastDayInTime({ dueWords, dueBefore, dueWeekday, dueDate }: Pick<z.output<typeof task>, "dueWords" | "dueBefore" | "dueWeekday" | "dueDate">) {
+  const today = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()));
+  const weekday = WEEKDAYS.indexOf(dueWeekday?.toLowerCase() ?? "");
+  let named = new Date(dueDate?.length === 7 ? `${dueDate}-01` : (dueDate ?? NaN));
+  // In December it took "before February" for the February that had passed.
+  if (named.getTime() < today.getTime() - 183 * DAY_MS) named.setUTCFullYear(named.getUTCFullYear() + 1);
+  let lasts = dueDate?.length === 7 ? new Date(Date.UTC(named.getUTCFullYear(), named.getUTCMonth() + 1, 0)) : named;
+
+  // "Friday 15 January" says which Friday. Without a date, it's the next one.
+  const saysWhich = /\d/.test(dueWords ?? "") && named >= today && named.getUTCDay() === weekday;
+  if (weekday >= 0 && !saysWhich) {
+    named = lasts = new Date(today.getTime() + ((weekday - today.getUTCDay() + 7) % 7 || 7) * DAY_MS);
+  }
+  if (Number.isNaN(named.getTime())) return null;
+  return (dueBefore ? new Date(named.getTime() - DAY_MS) : lasts).toISOString();
+}
+
 /**
  * A plan made from this note and document. Left to itself, 105B gives almost every task a deadline,
  * so it has to quote the words that name one, and a deadline without real words is dropped.
@@ -93,12 +126,12 @@ export const planFrom = (source: string): Shape<TaskDecompositionResult> => {
   return z.object({
     tasks: z
       .array(
-        task.transform(({ dueWords, ...t }) => {
+        task.transform(({ dueWords, dueBefore, dueWeekday, dueDate, ...t }) => {
           const memorySummary = t.memorySummary || t.title;
           const nextAction = t.nextAction || (t.steps[0]?.title ?? t.title);
           return {
             ...t,
-            dueDate: named(dueWords) ? t.dueDate : null,
+            dueDate: named(dueWords) ? lastDayInTime({ dueWords, dueBefore, dueWeekday, dueDate }) : null,
             memorySummary,
             nextAction,
             spokenScript: t.spokenScript || `${memorySummary} ${nextAction}`,
