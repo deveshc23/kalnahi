@@ -144,7 +144,7 @@ Every significant product or technical decision is recorded here with rationale,
 
 ## ADR-015: A Rewrite Starts From the Message on the Page
 - **Status:** Accepted
-- **Decision:** Asking for a message in another language, tone or channel sends 105B the latest version, with the person's own edits. The note is used only for a task's first message.
+- **Decision:** Asking for a message in another language, tone or channel sends 105B the latest version, with the edits the person saved. The note is used only for a task's first message.
 - **Why:** Every rewrite used to be a new message made from the note. That lost the person's edits, and about half of the messages in Indian languages got a fact wrong: "I cancelled the order", when Swiggy had. Starting from the message, none of the last 25 test rewrites changed a fact.
 - **Alternatives Considered:** More instructions about who did what. They fixed the Swiggy message and broke others: a passport message asked the landlord for money.
 - **Trade-Offs:** A mistake in the first message is carried into its rewrites, until the person corrects it.

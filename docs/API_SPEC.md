@@ -76,7 +76,7 @@ Updates `status`, `dueDate`, or triggers `snooze` (automatically increments `sno
 Marks step complete/incomplete and refreshes the task's `memory_cards` summary automatically.
 
 ### `POST /api/tasks/[id]/drafts`
-Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft. A new version starts from the latest one, with the person's own edits, so its facts stay the same. Only a task without a message gets one written from the note.
+Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft. A new version starts from the latest one, with the edits the person saved, so its facts stay the same. Only a task without a message gets one written from the note. (With `MOCK_MODE=true`, every version comes from a template.)
 
 ### `PATCH /api/drafts/[id]`
 Saves user edits to a draft. Compares length/tone diff against `original_body` and emits `draft_edited` signal so future drafts adapt automatically!

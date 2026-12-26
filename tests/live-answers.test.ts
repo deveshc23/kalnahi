@@ -70,7 +70,7 @@ afterEach(() => {
 
 const plan = (text = "Amazon ka refund nahi aaya, aur Airtel ka bill zyada hai") =>
   createLiveSarvamAdapters().llm.decomposeTasks({ text, language: "hinglish", documentContext: null, simplicityPref: 0.42 });
-const rewrite = () =>
+const rewrite = (currentMessage = "My refund is late.") =>
   createLiveSarvamAdapters().llm.generateDraft({
     taskTitle: "Get the Swiggy refund",
     category: "refund_dispute",
@@ -82,7 +82,7 @@ const rewrite = () =>
     tone: "balanced",
     simplicityPref: 0.42,
     contextSummary: "Refund late",
-    currentMessage: "My refund is late.",
+    currentMessage,
   });
 
 describe("Plans from Sarvam 105B", () => {
@@ -258,6 +258,16 @@ describe("Rewriting a message", () => {
   it("keeps the old message and says so when 105B's answers are unusable", async () => {
     answers = [{ body: CUT_OFF }, { body: answer({ subject: "Refund", body: "" }) }];
     await expect(rewrite()).rejects.toMatchObject({ code: "SARVAM_UPSTREAM_ERROR", message: expect.stringMatching(/couldn't rewrite/i) });
+  });
+
+  it("asks again when 105B adds a blank to fill in", async () => {
+    answers = [{ body: answer({ subject: null, body: "நன்றி,\n[உங்கள் பெயர்]" }) }, { body: answer({ subject: null, body: "நன்றி" }) }];
+    expect((await rewrite("Thank you")).body).toBe("நன்றி");
+  });
+
+  it("keeps brackets that the person's own message has, because refusing those would refuse every answer", async () => {
+    answers = [{ body: answer({ subject: null, body: "நன்றி,\n[உங்கள் பெயர்]" }) }];
+    expect((await rewrite("Thank you,\n[Your Name]")).body).toBe("நன்றி,\n[உங்கள் பெயர்]");
   });
 });
 

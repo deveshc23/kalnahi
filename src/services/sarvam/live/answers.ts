@@ -116,6 +116,10 @@ export const planFrom = (source: string): Shape<TaskDecompositionResult> => {
 
 export const MESSAGE: Shape<DraftGenerationResult> = message;
 
+/** A rewrite keeps the brackets that the message already has, so refusing them would refuse every answer. */
+export const rewriteOf = (current: string): Shape<DraftGenerationResult> =>
+  complete(current) ? message : z.object({ subject: optionalText, body: text });
+
 export const CALL_SUMMARY: Shape<{ outcomeSummary: string }> = z.object({ outcomeSummary: text });
 
 /** The page prints facts and warnings as text, so a nested list or a missing value is left out. */

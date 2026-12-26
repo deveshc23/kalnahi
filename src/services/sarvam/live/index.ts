@@ -7,7 +7,7 @@ import type { SupportedLanguage } from "@/domain/policyEngine";
 import type { PrismScores } from "@/domain/firewall";
 import { LANGUAGE_NAMES, mapBcp47ToSupportedLanguage } from "@/domain/languages";
 import { LANGUAGE_TO_BCP47, type DraftGenerationInput, type SarvamAdapterSuite } from "../types";
-import { CALL_SUMMARY, DOCUMENT_FACTS, MESSAGE, planFrom } from "./answers";
+import { CALL_SUMMARY, DOCUMENT_FACTS, MESSAGE, planFrom, rewriteOf } from "./answers";
 import { documentText, type DocAiResults } from "./documentText";
 
 const DEFAULT_TIMEOUT_MS = 22_000;
@@ -287,7 +287,7 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
           ].join("\n"),
           // 105B gives a message back as it was when the language is only named before it.
           user: `THE MESSAGE NOW:\n"""${currentMessage}"""\n\nTranslate the subject and every sentence, so that all of it is in ${wanted}.`,
-          shape: MESSAGE,
+          shape: rewriteOf(currentMessage),
           problem,
         });
       },
