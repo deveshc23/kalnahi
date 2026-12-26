@@ -8,7 +8,7 @@ import { LanguageCodeSchema } from "@/domain/languages";
 import { getPolicyWeights } from "@/db/repositories";
 import { computeUiPolicy, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
-import { fixedLine } from "@/services/sarvam/fixedLine";
+import { fixedLineForBoth } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
@@ -17,6 +17,8 @@ const Schema = z.object({
   taskId: z.string().min(1),
   mode: z.enum(["ai_rep_sim", "human_mic"]).default("ai_rep_sim"),
   language: LanguageCodeSchema.optional(),
+  /** What the other side speaks, when it differs from the person's language. */
+  repLanguage: LanguageCodeSchema.optional(),
 });
 
 export async function POST(req: Request) {
@@ -53,9 +55,10 @@ export async function POST(req: Request) {
     });
 
     const sarvam = getSarvamAdapters();
-    const greeting = await fixedLine(
+    const repLanguage = body.repLanguage ?? language;
+    const greeting = await fixedLineForBoth(
       sarvam.translate,
-      language,
+      { language, repLanguage },
       (spoken) => buildGreeting({ language: spoken, referenceId: task.referenceId, amountInr: task.amountInr }),
       [task.referenceId]
     );
@@ -65,7 +68,7 @@ export async function POST(req: Request) {
       callSessionId: callId,
       turnIndex: 0,
       speaker: "agent",
-      originalText: greeting,
+      originalText: greeting.shown,
       language,
       audioDurationMs: null,
       firewallStatus: "SAFE",
@@ -83,8 +86,8 @@ export async function POST(req: Request) {
     await db.update(tasks).set({ status: "in_progress", updatedAt: ts }).where(eq(tasks.id, task.id));
 
     const synth = await sarvam.speech.synthesize({
-      text: greeting,
-      language,
+      text: greeting.spoken,
+      language: repLanguage,
       pace: policy.voicePace,
     });
 
@@ -94,8 +97,8 @@ export async function POST(req: Request) {
         status: "active",
         language,
         mode: body.mode,
-        openingTurn,
-        audio: { ...synth, fallbackText: greeting },
+        openingTurn: { ...openingTurn, translatedText: greeting.translatedText, repLanguage },
+        audio: { ...synth, fallbackText: greeting.spoken },
         uiPolicy: policy,
       },
       { status: 201 }

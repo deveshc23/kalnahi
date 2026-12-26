@@ -9,6 +9,7 @@ import { evaluateFirewallVerdict } from "@/domain/firewall";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { LanguageCodeSchema } from "@/domain/languages";
 import { getSarvamAdapters } from "@/services/sarvam";
+import { relayLine } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import { requireSession } from "@/lib/requestSession";
@@ -111,20 +112,15 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       throw new AppError("INVALID_INPUT", "Empty turn text — speak or enter a line.", 400);
     }
 
-    // Live Mayura cross-language relay: if rep speaks another Indian language, translate to user's language for display & checks!
-    let repTranslatedForUser: string | null = null;
-    if (repLanguage !== lang) {
-      try {
-        repTranslatedForUser = await sarvam.translate.translateText({
+    // Relay: when the other side speaks another language, Mayura translates their line for the person and for the checks.
+    const relaying = repLanguage !== lang;
+    const repTranslatedForUser = relaying
+      ? await relayLine(sarvam.translate, {
           text: repText,
-          sourceLanguage: repLanguage,
-          targetLanguage: lang === "hinglish" ? "en" : lang,
-          mode: "modern-colloquial",
-        });
-      } catch {
-        repTranslatedForUser = null;
-      }
-    }
+          source: repLanguage,
+          target: lang === "hinglish" ? "en" : lang,
+        })
+      : null;
 
     const ts = nowIso();
     // 1. Evaluate incoming rep turn through Sarvam Prism + deterministic safety floor
@@ -251,20 +247,14 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     };
     await db.insert(callTurns).values(agentTurn);
 
-    // Live Mayura cross-language relay for outgoing agent reply when rep speaks a different Indian language
-    let agentTranslatedForRep: string | null = null;
-    if (repLanguage !== lang) {
-      try {
-        agentTranslatedForRep = await sarvam.translate.translateText({
+    // Relay: the other side hears KalNahi's reply in their own language.
+    const agentTranslatedForRep = relaying
+      ? await relayLine(sarvam.translate, {
           text: safeReplyText,
-          sourceLanguage: lang === "hinglish" ? "auto" : lang,
-          targetLanguage: repLanguage,
-          mode: "modern-colloquial",
-        });
-      } catch {
-        agentTranslatedForRep = null;
-      }
-    }
+          source: lang === "hinglish" ? "auto" : lang,
+          target: repLanguage,
+        })
+      : null;
 
     const synth = await sarvam.speech.synthesize({
       text: agentTranslatedForRep ?? safeReplyText,

@@ -1,7 +1,7 @@
 import type { PrismScores } from "@/domain/firewall";
 import { detectDeterministicRisks } from "@/domain/redactor";
 import type { SarvamAdapterSuite } from "../types";
-import { agentLine, repLine, ticketFrom } from "./calls";
+import { agentLine, repLine, scriptedTranslation, ticketFrom } from "./calls";
 import { decompose } from "./decompose";
 import { readFixture } from "./documents";
 import { writeDraft } from "./drafts";
@@ -59,24 +59,36 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
     },
 
     tokenFactory: {
-      async secondOpinionAudit({ taskTitle, vendorName, amountInr, existingRedFlags }) {
+      async secondOpinionAudit({ taskTitle, vendorName, existingRedFlags }) {
         await sleep(320);
-        const isMedical = (vendorName ?? "").toLowerCase().includes("apollo") || taskTitle.toLowerCase().includes("bill");
-        const amt = amountInr ? `₹${amountInr.toLocaleString("en-IN")}` : "the billed amount";
+        const about = `${vendorName ?? ""} ${taskTitle}`.toLowerCase();
+        const found = existingRedFlags.length;
+        const agrees =
+          found > 0 ? `It agrees with the ${found === 1 ? "point" : `${found} points`} KalNahi found` : "It agrees with KalNahi's reading";
+
+        if (/apollo|hospital|clinic|diagnostic|medical|discharge/.test(about)) {
+          return {
+            modelUsed: "gemma4 (Token Factory)",
+            verdict: "additional_risk",
+            confidenceScore: 0.89,
+            summary: `${agrees}, and adds two about insurance.`,
+            additionalFlags: [
+              "Insurance doesn't cover some consumables. Ask the insurance desk which ones before you sign the discharge.",
+              "Ask for a receipt that shows GST separately. Claims without one can be rejected.",
+            ],
+            recommendedAction: "Get the corrected bill in writing before you pay.",
+          };
+        }
+        const refund = /refund|voucher/.test(about);
         return {
           modelUsed: "gemma4 (Token Factory)",
-          verdict: isMedical ? "additional_risk" : "agree",
+          verdict: "agree",
           confidenceScore: 0.89,
-          summary: isMedical
-            ? `Independent Gemma 4 cross-check agrees with Sarvam 105B on ${existingRedFlags.length} flagged issue(s) and suggests auditing GST/consumables categorization for ${amt}.`
-            : `Independent Gemma 4 cross-check confirms Sarvam 105B's assessment for ${vendorName ?? "this task"} (${amt}) with no missed high-risk clauses.`,
-          additionalFlags: isMedical
-            ? [
-                "Verify whether TPA/insurance pre-authorization excludes non-payable consumables before signing discharge.",
-                "Ask for GST-split receipt copy to prevent reimbursement rejection.",
-              ]
-            : ["Request written SLA deadline & grievance reference ID in the first reply."],
-          recommendedAction: "Send the written follow-up before paying or accepting any partial voucher.",
+          summary: `${agrees}, and found nothing else wrong.`,
+          additionalFlags: ["Ask for a complaint number and the date they will answer by."],
+          recommendedAction: refund
+            ? "Don't accept a voucher or part payment until they answer in writing."
+            : "Send the message before the due date, and keep their reply.",
         };
       },
     },
@@ -174,10 +186,13 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
     },
 
     translate: {
-      /** Returns the text unchanged, which callers treat as "no translation available". */
-      async translateText({ text }) {
+      /**
+       * Translates the scripted lines between the languages they are written in.
+       * Anything else comes back unchanged, which callers treat as "no translation available".
+       */
+      async translateText({ text, targetLanguage }) {
         await sleep(40);
-        return text;
+        return scriptedTranslation(text, targetLanguage) ?? text;
       },
     },
   };

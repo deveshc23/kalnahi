@@ -6,15 +6,18 @@ import { callSessions, callTurns, firewallEvents, tasks } from "@/db/schema";
 import { recordFeedbackAndAdapt } from "@/db/repositories";
 import { buildRefusal } from "@/domain/callScripts";
 import type { FirewallRiskCategory } from "@/domain/firewall";
+import { LanguageCodeSchema } from "@/domain/languages";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
-import { fixedLine } from "@/services/sarvam/fixedLine";
+import { fixedLineForBoth } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
 
 const Schema = z.object({
   decision: z.enum(["BLOCK_AND_DEFLECT", "APPROVE_ONCE", "TAKE_OVER"]),
+  /** What the other side speaks, so a refusal reaches them in their own language. */
+  repLanguage: LanguageCodeSchema.optional(),
 });
 
 export async function POST(
@@ -24,7 +27,7 @@ export async function POST(
   try {
     const { id: callId, eventId } = await context.params;
     const sessionId = await requireSession();
-    const { decision } = Schema.parse(await req.json());
+    const { decision, repLanguage: requestedRepLanguage } = Schema.parse(await req.json());
     await ensureSchema();
     const db = getDb();
 
@@ -49,6 +52,7 @@ export async function POST(
     const taskRows = await db.select().from(tasks).where(eq(tasks.id, call.taskId)).limit(1);
     const task = taskRows[0];
     const lang = call.language as SupportedLanguage;
+    const repLanguage = requestedRepLanguage ?? lang;
     const ts = nowIso();
 
     await db.update(firewallEvents).set({ userDecision: decision }).where(eq(firewallEvents.id, eventId));
@@ -72,10 +76,11 @@ export async function POST(
 
     let agentTurn = null;
     let audio = null;
+    let translatedText: string | null = null;
 
     if (decision === "BLOCK_AND_DEFLECT") {
       const sarvam = getSarvamAdapters();
-      const deflectionText = await fixedLine(sarvam.translate, lang, (spoken) =>
+      const refusal = await fixedLineForBoth(sarvam.translate, { language: lang, repLanguage }, (spoken) =>
         buildRefusal({
           language: spoken,
           riskCategory: ev.riskCategory as FirewallRiskCategory,
@@ -89,7 +94,7 @@ export async function POST(
         callSessionId: callId,
         turnIndex: existingTurns.length,
         speaker: "agent",
-        originalText: deflectionText,
+        originalText: refusal.shown,
         language: lang,
         audioDurationMs: null,
         firewallStatus: "SAFE",
@@ -106,11 +111,12 @@ export async function POST(
       await db.insert(callTurns).values(agentTurn);
 
       const synth = await sarvam.speech.synthesize({
-        text: deflectionText,
-        language: lang,
+        text: refusal.spoken,
+        language: repLanguage,
         pace: policy.voicePace,
       });
-      audio = { ...synth, fallbackText: deflectionText };
+      audio = { ...synth, fallbackText: refusal.spoken };
+      translatedText = refusal.translatedText;
     } else if (decision === "TAKE_OVER") {
       agentTurn = {
         id: newId("trn"),
@@ -130,7 +136,7 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       decision,
-      agentTurn,
+      agentTurn: agentTurn && { ...agentTurn, translatedText, repLanguage },
       audio,
       adaptation: { ...adaptation, uiPolicy: policy },
     });

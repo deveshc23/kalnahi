@@ -6,7 +6,7 @@ import { SUPPORTED_LANGUAGE_CODES } from "@/domain/languages";
 import { DEFAULT_POLICY_WEIGHTS, applyFeedbackSignal, computeUiPolicy } from "@/domain/policyEngine";
 import { nameSecret } from "@/domain/plainLanguage";
 import { checkUpload } from "@/lib/upload";
-import { fixedLine } from "@/services/sarvam/fixedLine";
+import { fixedLine, fixedLineForBoth, relayLine } from "@/services/sarvam/fixedLine";
 import { createMockSarvamAdapters } from "@/services/sarvam/mock";
 import { formatDue } from "@/lib/utils";
 
@@ -298,5 +298,77 @@ describe("Checking a file before it is uploaded", () => {
     expect(checkUpload(file("setup.exe", "application/x-msdownload", 10))).toMatch(/PDF, PNG, JPG or WEBP/);
     expect(checkUpload(file("scan.pdf", "application/pdf", 14 * 1024 * 1024))).toMatch(/14 MB.*10 MB/);
     expect(checkUpload(file("empty.pdf", "application/pdf", 0))).toMatch(/empty/);
+  });
+});
+
+describe("Relaying a call between two languages", () => {
+  const { llm, translate } = createMockSarvamAdapters();
+  const turn = { taskTitle: "Swiggy refund", category: "refund_dispute", vendorName: "Swiggy", amountInr: 2450, sessionAffinityId: "test" } as const;
+
+  it("shows a translation only when there is a real one", async () => {
+    const reply = (text: string) => ({ translateText: async () => text });
+    const line = { text: "Namaste", source: "hi", target: "en" } as const;
+    expect(await relayLine(reply("Hello"), line)).toBe("Hello");
+    expect(await relayLine(reply("Namaste"), line)).toBeNull();
+    expect(await relayLine(reply(""), line)).toBeNull();
+    const failing = {
+      translateText: async () => {
+        throw new Error("timeout");
+      },
+    };
+    expect(await relayLine(failing, line)).toBeNull();
+  });
+
+  it("doesn't ask Mayura to translate a language into itself", async () => {
+    const never = {
+      translateText: async () => {
+        throw new Error("should not be called");
+      },
+    };
+    expect(await relayLine(never, { text: "Hello", source: "en", target: "en" })).toBeNull();
+  });
+
+  it("really translates the scripted demo between Hinglish, English and Hindi", async () => {
+    const rep = await llm.generateRepTurn({ ...turn, language: "hinglish", turnNumber: 3, history: [] });
+    const repInEnglish = await relayLine(translate, { text: rep, source: "hinglish", target: "en" });
+    expect(repInEnglish).toMatch(/read out the 6-digit OTP/);
+
+    const reply = await llm.generateCallReply({
+      ...turn,
+      referenceId: "ORD-99214",
+      language: "hinglish",
+      negotiationTone: "balanced",
+      simplicityPref: 0.4,
+      history: [],
+      latestRepText: rep,
+      retentionStallDetected: true,
+    });
+    expect(await relayLine(translate, { text: reply, source: "auto", target: "en" })).toMatch(/exact date and a ticket number/);
+    expect(await relayLine(translate, { text: reply, source: "auto", target: "hi" })).toMatch(/टिकट नंबर/);
+    expect(await relayLine(translate, { text: reply, source: "auto", target: "ta" })).toBeNull();
+  });
+
+  it("refuses in the other side's language, and shows the person their own", async () => {
+    const refusal = (language: (typeof SUPPORTED_LANGUAGE_CODES)[number]) =>
+      buildRefusal({ language, riskCategory: "sensitive_data_request", taskCategory: "refund_dispute", amountInr: 2450 });
+    const both = await fixedLineForBoth(translate, { language: "hinglish", repLanguage: "en" }, refusal);
+    expect(both.shown).toMatch(/^Nahi\. OTP/);
+    expect(both.spoken).toMatch(/^No\. I can't share an OTP/);
+    expect(both.translatedText).toBe(both.spoken);
+    const same = await fixedLineForBoth(translate, { language: "hinglish", repLanguage: "hinglish" }, refusal);
+    expect(same.translatedText).toBeNull();
+  });
+});
+
+describe("Second opinion in simulation mode", () => {
+  const { tokenFactory } = createMockSarvamAdapters();
+  const ask = (vendorName: string, taskTitle: string) =>
+    tokenFactory.secondOpinionAudit({ vendorName, taskTitle, amountInr: 3890, existingSummary: "", existingRedFlags: ["One thing"], language: "en" });
+
+  it("talks about insurance for a hospital bill, and not for an electricity bill", async () => {
+    const hospital = await ask("Apollo Multispeciality Hospital", "Check the Apollo bill for a double charge");
+    expect(hospital.additionalFlags.join(" ")).toMatch(/insurance/i);
+    const electricity = await ask("BESCOM", "Sort out the BESCOM bill");
+    expect(JSON.stringify(electricity)).not.toMatch(/insurance|discharge|TPA/i);
   });
 });

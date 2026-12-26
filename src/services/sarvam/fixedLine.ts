@@ -31,3 +31,36 @@ export async function fixedLine(
   }
   return script(language);
 }
+
+/** A fixed line as the person reads it, and as the other side hears it. */
+export async function fixedLineForBoth(
+  translate: SarvamAdapterSuite["translate"],
+  languages: { language: SupportedLanguage; repLanguage: SupportedLanguage },
+  script: (language: SupportedLanguage) => string,
+  mustKeep: ReadonlyArray<string | null> = []
+): Promise<{ shown: string; spoken: string; translatedText: string | null }> {
+  const { language, repLanguage } = languages;
+  const shown = await fixedLine(translate, language, script, mustKeep);
+  const spoken = repLanguage === language ? shown : await fixedLine(translate, repLanguage, script, mustKeep);
+  return { shown, spoken, translatedText: spoken === shown ? null : spoken };
+}
+
+/** One line of a relayed call, translated by Mayura. Null when there is no translation to show. */
+export async function relayLine(
+  translate: SarvamAdapterSuite["translate"],
+  line: { text: string; source: SupportedLanguage | "auto"; target: SupportedLanguage }
+): Promise<string | null> {
+  if (line.source === line.target) return null;
+  try {
+    const translated = await translate.translateText({
+      text: line.text,
+      sourceLanguage: line.source,
+      targetLanguage: line.target,
+      mode: "modern-colloquial",
+    });
+    return translated && translated !== line.text ? translated : null;
+  } catch {
+    // The call goes on in the original language.
+    return null;
+  }
+}

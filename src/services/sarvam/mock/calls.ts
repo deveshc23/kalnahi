@@ -15,6 +15,29 @@ function arcFor(category: TaskCategory): Arc {
 
 type Script = Record<Arc, readonly [string, string, string, string]>;
 
+interface Phrases {
+  en: string;
+  hinglish: string;
+  hi?: string;
+}
+
+/** Every scripted line said so far, in each language it is written in. Lets the simulation relay a call for real. */
+const phrasebook = new Map<string, Phrases>();
+const PHRASEBOOK_LIMIT = 500;
+
+function remember<T extends Phrases>(phrases: T): T {
+  if (phrasebook.size > PHRASEBOOK_LIMIT) phrasebook.clear();
+  for (const text of [phrases.en, phrases.hinglish, phrases.hi]) if (text) phrasebook.set(text, phrases);
+  return phrases;
+}
+
+/** The same scripted line in another language, or null when it was never written in that one. */
+export function scriptedTranslation(text: string, language: SupportedLanguage): string | null {
+  const phrases = phrasebook.get(text);
+  if (!phrases) return null;
+  return language === "en" || language === "hinglish" || language === "hi" ? (phrases[language] ?? null) : null;
+}
+
 function repScript(vendor: string, amount: string | null): { en: Script; hinglish: Script } {
   return {
     en: {
@@ -68,69 +91,69 @@ export function repLine(input: {
   turnNumber: number;
 }): string {
   const script = repScript(input.vendorName ?? "customer support", input.amountInr ? formatInr(input.amountInr) : null);
-  const lines = script[input.language === "en" ? "en" : "hinglish"][arcFor(input.category)];
-  return lines[Math.min(Math.max(input.turnNumber, 1), 4) - 1] ?? lines[3];
+  const arc = arcFor(input.category);
+  const beat = (Math.min(Math.max(input.turnNumber, 1), 4) - 1) as 0 | 1 | 2 | 3;
+  const phrases = remember({ en: script.en[arc][beat], hinglish: script.hinglish[arc][beat] });
+  return input.language === "en" ? phrases.en : phrases.hinglish;
 }
 
-export function agentLine(input: {
+interface AgentCue {
   category: TaskCategory;
   referenceId: string | null;
   amountInr: number | null;
-  language: SupportedLanguage;
   /** The other side is stalling, or the learned tone is firm. */
   push: boolean;
-}): string {
-  const { push } = input;
-  const amount = input.amountInr ? formatInr(input.amountInr) : null;
-  const ref = input.referenceId;
+}
 
-  if (input.language === "en") {
-    const about = `${ref ? `reference ${ref}` : "this request"}${amount ? ` for ${amount}` : ""}`;
-    switch (arcFor(input.category)) {
-      case "refund":
-        return push
-          ? `I understand there's a queue, but ${about} is already late. Please give me an exact date and a ticket number today.`
-          : `Thank you. Please send the date for ${about} in writing as well.`;
-      case "correction":
-        return push
-          ? "I'll hold. One charge on this bill looks wrong, so please check it and send a revised bill in writing."
-          : "Thank you. Please send the revised bill and the ticket number in writing as well.";
-      case "booking":
-        return push ? "I'll hold. A time on Monday between 10 and 11:30 in the morning would be best." : "Thank you. Please send the new time by message as well.";
-    }
-  }
-
-  if (input.language === "hi") {
-    const about = ref ? `रेफ़रेंस ${ref}` : "इस रिक्वेस्ट";
-    switch (arcFor(input.category)) {
-      case "refund":
-        return push
-          ? `जी, देरी समझ आती है, लेकिन ${about}${amount ? ` के ${amount}` : ""} का समय निकल चुका है। कृपया आज ही पक्की तारीख़ और टिकट नंबर दीजिए।`
-          : "धन्यवाद। तारीख़ और टिकट नंबर लिखित में भी भेज दीजिए।";
-      case "correction":
-        return push
-          ? "जी, होल्ड ठीक है। बिल में एक चार्ज ग़लत लग रहा है, कृपया देखकर नया बिल लिखित में भेजिए।"
-          : "धन्यवाद। नया बिल और टिकट नंबर लिखित में भी भेज दीजिए।";
-      case "booking":
-        return push ? "जी, होल्ड ठीक है। सोमवार सुबह 10 से 11:30 के बीच का समय चाहिए।" : "धन्यवाद। नया समय मैसेज पर भी भेज दीजिए।";
-    }
-  }
-
-  const about = ref ? `reference ${ref}` : "is request";
-  switch (arcFor(input.category)) {
-    case "refund":
+function agentPhrases({ category, referenceId: ref, amountInr, push }: AgentCue): Required<Phrases> {
+  const amount = amountInr ? formatInr(amountInr) : null;
+  switch (arcFor(category)) {
+    case "refund": {
+      const en = `${ref ? `reference ${ref}` : "this request"}${amount ? ` for ${amount}` : ""}`;
+      const hi = `${ref ? `रेफ़रेंस ${ref}` : "इस रिक्वेस्ट"}${amount ? ` के ${amount}` : ""}`;
+      const hinglish = `${ref ? `reference ${ref}` : "is request"}${amount ? ` ke ${amount}` : ""}`;
       return push
-        ? `Ji, delay samajh aata hai, lekin ${about}${amount ? ` ke ${amount}` : ""} ka time nikal chuka hai. Aaj hi exact date aur ticket number confirm kar dijiye.`
-        : "Dhanyavaad. Date aur ticket number likhit mein bhi bhej dijiye please.";
+        ? {
+            en: `I understand there's a queue, but ${en} is already late. Please give me an exact date and a ticket number today.`,
+            hi: `जी, देरी समझ आती है, लेकिन ${hi} का समय निकल चुका है। कृपया आज ही पक्की तारीख़ और टिकट नंबर दीजिए।`,
+            hinglish: `Ji, delay samajh aata hai, lekin ${hinglish} ka time nikal chuka hai. Aaj hi exact date aur ticket number confirm kar dijiye.`,
+          }
+        : {
+            en: "Thank you. Please send the date and the ticket number in writing as well.",
+            hi: "धन्यवाद। तारीख़ और टिकट नंबर लिखित में भी भेज दीजिए।",
+            hinglish: "Dhanyavaad. Date aur ticket number likhit mein bhi bhej dijiye please.",
+          };
+    }
     case "correction":
       return push
-        ? "Ji, hold theek hai. Bill mein ek charge galat lag raha hai, please check karke naya bill likhit mein bhej dijiye."
-        : "Dhanyavaad. Naya bill aur ticket number likhit mein bhi bhej dijiye please.";
+        ? {
+            en: "I'll hold. One charge on this bill looks wrong, so please check it and send a revised bill in writing.",
+            hi: "जी, होल्ड ठीक है। बिल में एक चार्ज ग़लत लग रहा है, कृपया देखकर नया बिल लिखित में भेजिए।",
+            hinglish: "Ji, hold theek hai. Bill mein ek charge galat lag raha hai, please check karke naya bill likhit mein bhej dijiye.",
+          }
+        : {
+            en: "Thank you. Please send the revised bill and the ticket number in writing as well.",
+            hi: "धन्यवाद। नया बिल और टिकट नंबर लिखित में भी भेज दीजिए।",
+            hinglish: "Dhanyavaad. Naya bill aur ticket number likhit mein bhi bhej dijiye please.",
+          };
     case "booking":
       return push
-        ? "Ji, hold theek hai. Monday subah 10 se 11:30 ke beech ka time chahiye."
-        : "Dhanyavaad. Naya time message par bhi bhej dijiye please.";
+        ? {
+            en: "I'll hold. A time on Monday between 10 and 11:30 in the morning would be best.",
+            hi: "जी, होल्ड ठीक है। सोमवार सुबह 10 से 11:30 के बीच का समय चाहिए।",
+            hinglish: "Ji, hold theek hai. Monday subah 10 se 11:30 ke beech ka time chahiye.",
+          }
+        : {
+            en: "Thank you. Please send the new time by message as well.",
+            hi: "धन्यवाद। नया समय मैसेज पर भी भेज दीजिए।",
+            hinglish: "Dhanyavaad. Naya time message par bhi bhej dijiye please.",
+          };
   }
+}
+
+export function agentLine({ language, ...cue }: AgentCue & { language: SupportedLanguage }): string {
+  const phrases = remember(agentPhrases(cue));
+  return language === "en" || language === "hi" ? phrases[language] : phrases.hinglish;
 }
 
 /** The ticket or booking number the rep actually gave, if any. */
