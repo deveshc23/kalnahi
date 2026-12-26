@@ -11,10 +11,9 @@ import { AppError, errorResponse } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import { getOrCreateSession } from "@/lib/requestSession";
 import { attachSessionCookie } from "@/lib/session";
+import { DOCUMENT_TYPES, MAX_UPLOAD_BYTES } from "@/lib/upload";
 import { newId, nowIso } from "@/lib/utils";
 
-const MAX_BYTES = 10 * 1024 * 1024;
-const ALLOWED_DOC_MIMES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp"]);
 const ALLOWED_AUDIO_MIMES = new Set([
   "audio/webm",
   "audio/wav",
@@ -82,7 +81,7 @@ export async function POST(req: Request) {
     // 1. Optional voice transcription via Saaras v4
     let transcribedText = "";
     if (audioFile) {
-      if (audioFile.size > MAX_BYTES) {
+      if (audioFile.size > MAX_UPLOAD_BYTES) {
         throw new AppError("FILE_TOO_LARGE", "Audio clip exceeds 10 MB limit.", 413);
       }
       const mime = audioFile.type.split(";")[0]?.trim() || "audio/webm";
@@ -103,10 +102,10 @@ export async function POST(req: Request) {
     // 2. Optional document parse via Document AI (in-memory only — zero raw binary persisted!)
     let parsedDoc: ParsedDocumentResult | null = null;
     if (docFile) {
-      if (docFile.size > MAX_BYTES) {
+      if (docFile.size > MAX_UPLOAD_BYTES) {
         throw new AppError("FILE_TOO_LARGE", "Uploaded file exceeds 10 MB limit.", 413);
       }
-      if (!ALLOWED_DOC_MIMES.has(docFile.type)) {
+      if (!DOCUMENT_TYPES.includes(docFile.type)) {
         throw new AppError("UNSUPPORTED_FILE", "Only PDF, PNG, JPG, or WEBP files are accepted.", 415);
       }
       const buf = Buffer.from(await docFile.arrayBuffer());

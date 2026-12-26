@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { callSessions, callTurns, firewallEvents, tasks } from "@/db/schema";
 import { getPolicyWeights } from "@/db/repositories";
+import { buildRefusal } from "@/domain/callScripts";
 import { evaluateFirewallVerdict } from "@/domain/firewall";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
@@ -203,7 +204,12 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const outboundVerdict = evaluateFirewallVerdict(replyText, outboundScores, policy);
     const safeReplyText =
       outboundVerdict.action === "HARD_BLOCK"
-        ? "I cannot share sensitive verification details over this call. Please share a written confirmation ticket ID."
+        ? buildRefusal({
+            language: lang,
+            riskCategory: "sensitive_data_request",
+            taskCategory: task.category as TaskCategory,
+            amountInr: task.amountInr,
+          })
         : replyText;
 
     const agentTurn = {

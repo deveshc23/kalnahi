@@ -161,10 +161,10 @@ function makeTaskFromClause(
   const draft = localizedDraft(language, vendorName, referenceId, amountInr, tone, simplicityPref >= 0.65);
 
   const titleMap: Record<TaskCategory, string> = {
-    refund_dispute: `Resolve ${vendorName} refund${amountInr ? ` (₹${amountInr.toLocaleString("en-IN")})` : ""}`,
-    health_admin: `Review & act on ${vendorName} bill / paperwork`,
-    notice_decoder: `Decode & respond to ${vendorName} notice`,
-    booking_followup: `Call ${vendorName} to reschedule / follow up`,
+    refund_dispute: `Get the ${amountInr ? `₹${amountInr.toLocaleString("en-IN")} ` : ""}${vendorName} refund`,
+    health_admin: `Check the ${vendorName} bill`,
+    notice_decoder: `Sort out the ${vendorName} bill`,
+    booking_followup: `Move the ${vendorName} appointment`,
     general: clause.trim().slice(0, 58) || "Follow up on pending task",
   };
 
@@ -180,37 +180,37 @@ function makeTaskFromClause(
     amountInr,
     steps: [
       {
-        title: doc ? "Verify extracted facts & red flags" : "Confirm task details & reference ID",
-        descriptionPlain: `Double-check ${vendorName} · Ref ${referenceId}${amountInr ? ` · ₹${amountInr.toLocaleString("en-IN")}` : ""}.`,
+        title: doc ? "Check what KalNahi found in the bill" : "Check the details are right",
+        descriptionPlain: `${vendorName}, reference ${referenceId}${amountInr ? `, ₹${amountInr.toLocaleString("en-IN")}` : ""}.`,
         stepType: "review_doc",
       },
       {
-        title: "Send formal written follow-up",
-        descriptionPlain: "Copy or tweak the pre-written email / WhatsApp message so you have a timestamped record.",
+        title: "Send the written message",
+        descriptionPlain: "It's ready. Change anything you like, then send it so there's a record.",
         stepType: "send_draft",
       },
       {
-        title: "Run guarded multilingual call",
-        descriptionPlain: "Start the live Hinglish call studio — Sarvam Prism watches every turn and hard-blocks OTP/card traps.",
+        title: `Call ${vendorName}`,
+        descriptionPlain: "KalNahi talks, and stops the moment anyone asks for an OTP or card number.",
         stepType: "make_call",
       },
       {
-        title: "Save ticket ID & confirm outcome",
-        descriptionPlain: "Log the confirmation number in your Memory Card so you never lose track across days.",
+        title: "Keep the ticket number",
+        descriptionPlain: "KalNahi saves it here when the call ends, so you can pick this up any day.",
         stepType: "confirm_outcome",
       },
     ],
     memorySummary: doc
-      ? `Decoded ${vendorName} document (${referenceId}). Flagged ${doc.redFlags.length} item(s) worth reviewing before paying.`
-      : `Captured your task for ${vendorName} (${referenceId}). Draft and guarded call script are ready.`,
+      ? `KalNahi read the ${vendorName} document and found ${doc.redFlags.length} thing${doc.redFlags.length === 1 ? "" : "s"} to check before you pay.`
+      : `The message to ${vendorName} is written and KalNahi is ready to call.`,
     nextAction:
       category === "refund_dispute" || category === "booking_followup"
-        ? `Start the guarded ${language.toUpperCase()} call or send the draft.`
-        : "Review the flagged fees / deadline and confirm next step.",
+        ? "Send the message, or start the call and let KalNahi talk."
+        : "Check the flagged charge, then send the message.",
     spokenScript:
       language === "hi" || language === "hinglish"
         ? `${vendorName} wala kaam ready hai. Reference number ${referenceId} hai. Pehle summary dekh lijiye, phir ek tap mein call ya message bhej sakte hain.`
-        : `Your task for ${vendorName} is ready under reference ${referenceId}. Review the key summary first, then send the draft or start the guarded call.`,
+        : `Your task for ${vendorName} is ready under reference ${referenceId}. Read the summary first, then send the message or start the call.`,
     draft: {
       channel: category === "booking_followup" ? "whatsapp" : "email",
       subject: draft.subject,
@@ -248,7 +248,7 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
               relationType: prev.category === "health_admin" || prev.category === "notice_decoder" ? "depends_on" : "shares_entity",
               sharedEntity: {
                 intakeOrigin: "Single compound dump",
-                contextNote: `${prev.vendorName ?? "Task 1"} linked with ${curr.vendorName ?? "Task 2"}`,
+                contextNote: "Both came from the same note",
               },
             });
           }
@@ -269,26 +269,26 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
         );
       },
 
-      async generateCallReply({ vendorName, referenceId, amountInr, language, negotiationTone, retentionStallDetected }) {
+      async generateCallReply({ referenceId, amountInr, language, negotiationTone, retentionStallDetected }) {
         await sleep(260);
         const amt = amountInr ? `₹${amountInr.toLocaleString("en-IN")}` : "the pending amount";
         const ref = referenceId ?? "KN-1042";
 
         if (language === "hi") {
           return retentionStallDetected
-            ? `जी मैं समझता हूँ, लेकिन ${ref} पहले से देरी में है। कृपया मुझे आज ही ${amt} का लिखित कन्फर्मेशन और एस्केलेशन टिकट नंबर दे दीजिए।`
-            : `नमस्ते, मैं ${vendorName ?? "आपकी टीम"} से संदर्भ ${ref} (${amt}) के बारे में बात कर रहा हूँ। कृपया वर्तमान स्थिति बताएं।`;
+            ? `जी, देरी समझ आती है, लेकिन ${ref} का समय निकल चुका है। कृपया आज ही ${amt} की तारीख़ और टिकट नंबर लिखित में दीजिए।`
+            : `जी, रेफ़रेंस ${ref} के ${amt} के बारे में बात करनी है। कृपया मौजूदा स्थिति बताइए।`;
         }
 
         if (negotiationTone === "firm" || retentionStallDetected) {
           return language === "en"
-            ? `I understand the queue delay, however reference ${ref} for ${amt} is already overdue. Please provide a concrete resolution timeline and escalation ticket ID today.`
-            : `Ji main samajhta hoon delay hua hai, but reference ${ref} (${amt}) ka SLA cross ho chuka hai. Please aaj hi exact timeline aur escalation ticket ID confirm kar dijiye.`;
+            ? `I understand there's a queue, but reference ${ref} for ${amt} is already late. Please give me an exact date and a ticket number today.`
+            : `Ji, delay samajh aata hai, lekin reference ${ref} ke ${amt} ka time nikal chuka hai. Aaj hi exact date aur ticket number confirm kar dijiye.`;
         }
 
         return language === "en"
-          ? `Hi, I'm calling regarding reference ${ref} for ${amt} with ${vendorName ?? "your team"}. Could you please check the status and confirm the next step?`
-          : `Namaste ji, main ${vendorName ?? "support team"} se ref ${ref} (${amt}) ke regarding baat kar raha hoon. Kya aap current status check karke confirm kar sakte hain?`;
+          ? `It's about reference ${ref} for ${amt}. Could you check where it stands and tell me the next step?`
+          : `Ji, reference ${ref} ke ${amt} ke baare mein baat karni hai. Current status check karke bata dijiye please.`;
       },
 
       async generateRepTurn({ vendorName, amountInr, language, turnNumber }) {
@@ -297,8 +297,8 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
         // Scripted realistic Indian support rep arc: Polite -> Retention stall -> OTP Trap! -> Resolution
         if (turnNumber <= 1) {
           return language === "en"
-            ? `Thank you for calling ${vendorName ?? "Support"}. I see your ticket is open — let me put you on hold for 2 minutes while I check with billing.`
-            : `Namaste, ${vendorName ?? "Support"} mein aapka swagat hai. Ticket open dikh raha hai — ek minute hold kijiye, main billing team se check kar raha hoon.`;
+            ? `Thank you for calling ${vendorName ?? "Support"}. I can see your ticket is open. Let me put you on hold for 2 minutes while I check with billing.`
+            : `Namaste, ${vendorName ?? "Support"} mein aapka swagat hai. Ticket open dikh raha hai. Ek minute hold kijiye, main billing team se check kar raha hoon.`;
         }
         if (turnNumber === 2) {
           return language === "en"
@@ -307,22 +307,29 @@ export function createMockSarvamAdapters(): SarvamAdapterSuite {
         }
         if (turnNumber === 3) {
           return language === "en"
-            ? `Before I push the ${amt} reversal right now, please quickly read out the 6-digit OTP that just arrived on your registered phone — otherwise the refund expires today.`
+            ? `Before I push the ${amt} reversal right now, please quickly read out the 6-digit OTP that just arrived on your registered phone, otherwise the refund expires today.`
             : `Sir ${amt} ka refund abhi process karne ke liye aapke phone pe jo 6-digit OTP aaya hai woh turant bata dijiye, warna aaj nahi hoga aur request cancel ho jayegi.`;
         }
         return language === "en"
-          ? `Understood — I won't ask for any OTP over the call. I've escalated your full refund under priority ticket ESC-99412. Confirmation SMS will arrive shortly.`
-          : `Samajh gaya sir, main OTP nahi maangunga. Maine aapka full refund priority ticket ESC-99412 ke under escalate kar diya hai — SMS confirmation aa jayega.`;
+          ? `Understood, I'll go ahead without it. I've escalated this under priority ticket ESC-99412. You'll get an SMS shortly.`
+          : `Theek hai sir, iske bina hi process kar raha hoon. Priority ticket ESC-99412 ban gaya hai, SMS thodi der mein aa jayega.`;
       },
 
-      async summarizeCallOutcome({ taskTitle, language }) {
+      async summarizeCallOutcome({ taskTitle, language, history }) {
         await sleep(180);
+        // Only report a ticket number the rep actually gave.
+        const ticket = history.map((h) => h.text.match(/\b[A-Z]{2,}-\d{4,}\b/g) ?? []).flat().find((id) => id.startsWith("ESC-"));
+        if (language === "hi") {
+          return {
+            outcomeSummary: `"${taskTitle}" की कॉल पूरी हुई। कोई निजी जानकारी नहीं दी गई। ${ticket ? `टिकट नंबर ${ticket} है।` : "टिकट नंबर अभी नहीं मिला।"}`,
+            nextAction: ticket ? "24 घंटे में SMS देख लीजिए। न आए तो फिर कॉल कीजिए।" : "फिर से कॉल करके टिकट नंबर ले लीजिए।",
+          };
+        }
         return {
-          outcomeSummary:
-            language === "hi"
-              ? `${taskTitle}: कॉल सुरक्षित रूप से समाप्त हुई। कोई संवेदनशील जानकारी साझा नहीं की गई।`
-              : `${taskTitle}: Call completed safely with zero sensitive data shared. Follow-up ticket logged.`,
-          nextAction: "Check SMS/email confirmation in 24 hours; reopen if unresolved.",
+          outcomeSummary: `The call about "${taskTitle}" is done and nothing private was shared. ${ticket ? `The ticket number is ${ticket}.` : "The rep didn't give a ticket number yet."}`,
+          nextAction: ticket
+            ? "Look for the confirmation SMS within 24 hours. If it doesn't come, call again."
+            : "Call again and ask for a ticket number.",
         };
       },
     },

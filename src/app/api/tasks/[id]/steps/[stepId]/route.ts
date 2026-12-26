@@ -47,8 +47,8 @@ export async function PATCH(
     await db
       .update(memoryCards)
       .set({
-        lastSummary: `${doneCount}/${allSteps.length} steps completed for ${taskRows[0].title}.`,
-        nextAction: nextStep ? nextStep.title : "All steps done — mark outcome confirmed.",
+        lastSummary: `${doneCount} of ${allSteps.length} steps done.`,
+        nextAction: nextStep ? nextStep.title : "Nothing left to do here.",
         updatedAt: ts,
       })
       .where(eq(memoryCards.taskId, id));

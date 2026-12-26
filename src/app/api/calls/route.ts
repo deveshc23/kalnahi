@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { callSessions, callTurns, tasks } from "@/db/schema";
+import { buildGreeting } from "@/domain/callScripts";
 import { LanguageCodeSchema } from "@/domain/languages";
 import { getPolicyWeights } from "@/db/repositories";
 import { computeUiPolicy, type TaskCategory } from "@/domain/policyEngine";
@@ -50,14 +51,12 @@ export async function POST(req: Request) {
       endedAt: null,
     });
 
-    const ref = task.referenceId ?? "my open request";
-    const amt = task.amountInr ? `₹${task.amountInr.toLocaleString("en-IN")}` : "";
-    const greeting =
-      language === "hi"
-        ? `नमस्ते, मैं ${task.vendorName ?? "सपोर्ट टीम"} से संदर्भ ${ref} ${amt ? `(${amt})` : ""} के बारे में बात कर रहा हूँ। कृपया ताज़ा स्थिति बताएं।`
-        : language === "en"
-          ? `Hello, I'm calling regarding reference ${ref} ${amt ? `for ${amt}` : ""} with ${task.vendorName ?? "your team"}. Could you please check the current status?`
-          : `Namaste, main ${task.vendorName ?? "support team"} se ref ${ref} ${amt ? `(${amt})` : ""} ke regarding call kar raha hoon. Please status check kar sakte hain?`;
+    const greeting = buildGreeting({
+      language,
+      referenceId: task.referenceId,
+      amountInr: task.amountInr,
+      vendorName: task.vendorName,
+    });
 
     const openingTurn = {
       id: newId("trn"),

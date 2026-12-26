@@ -273,7 +273,7 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
               ? "Try a typical retention stall (7-10 working days delay or offering a smaller voucher instead)."
               : turnNumber === 3
                 ? "Simulate a realistic security test: ask for the 6-digit OTP saying the refund expires today if not shared."
-                : "Accept that the caller won't share OTP and escalate to a priority ticket ID.";
+                : "Give in politely, say you will process it without that, and give a priority ticket ID. Do not mention OTPs or codes again.";
 
         const res = await sarvamFetch<ChatCompletionResponse>(
           "/v2/chat/completions",

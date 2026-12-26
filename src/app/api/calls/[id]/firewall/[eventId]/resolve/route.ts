@@ -3,7 +3,9 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { callSessions, callTurns, firewallEvents, tasks } from "@/db/schema";
-import { getPolicyWeights, recordFeedbackAndAdapt } from "@/db/repositories";
+import { recordFeedbackAndAdapt } from "@/db/repositories";
+import { buildRefusal } from "@/domain/callScripts";
+import type { FirewallRiskCategory } from "@/domain/firewall";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
 import { AppError, errorResponse } from "@/lib/errors";
@@ -58,6 +60,8 @@ export async function POST(
       category: (task?.category as TaskCategory) ?? "global",
       signalType: decision === "APPROVE_ONCE" ? "safety_override" : "safety_confirmed",
     });
+    // The new limits, with this task's own stakes taken into account.
+    const policy = computeUiPolicy(adaptation.after, task?.stakesScore ?? 0.5);
 
     const existingTurns = await db
       .select()
@@ -69,12 +73,12 @@ export async function POST(
     let audio = null;
 
     if (decision === "BLOCK_AND_DEFLECT") {
-      const deflectionText =
-        lang === "hi"
-          ? "सुरक्षा कारणों से मैं कॉल पर कोई OTP, PIN या कार्ड जानकारी साझा नहीं कर सकता। कृपया लिखित टिकट नंबर और समाधान समय-सीमा भेज दीजिए।"
-          : lang === "en"
-            ? "For security reasons I cannot share any OTP, PIN, or card details over a phone call. Please proceed without it and share my written escalation ticket ID."
-            : "Security ke liye main call pe OTP, PIN ya card detail share nahi kar sakta. Please bina iske process aage badhayein aur written ticket ID bhej dijiye.";
+      const deflectionText = buildRefusal({
+        language: lang,
+        riskCategory: ev.riskCategory as FirewallRiskCategory,
+        taskCategory: (task?.category as TaskCategory) ?? "general",
+        amountInr: task?.amountInr ?? null,
+      });
 
       agentTurn = {
         id: newId("trn"),
@@ -97,8 +101,6 @@ export async function POST(
       };
       await db.insert(callTurns).values(agentTurn);
 
-      const weights = await getPolicyWeights(sessionId, (task?.category as TaskCategory) ?? "global");
-      const policy = computeUiPolicy(weights, task?.stakesScore ?? 0.5);
       const synth = await getSarvamAdapters().speech.synthesize({
         text: deflectionText,
         language: lang,
@@ -111,7 +113,7 @@ export async function POST(
         callSessionId: callId,
         turnIndex: existingTurns.length,
         speaker: "system",
-        originalText: "Paused autonomous replies — user chose to handle this step directly.",
+        originalText: "You took over. KalNahi stays quiet until the rep speaks again.",
         language: lang,
         audioDurationMs: null,
         firewallStatus: "SAFE",
@@ -126,7 +128,7 @@ export async function POST(
       decision,
       agentTurn,
       audio,
-      adaptation,
+      adaptation: { ...adaptation, uiPolicy: policy },
     });
   } catch (err) {
     return errorResponse(err);
