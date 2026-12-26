@@ -8,7 +8,8 @@ import { Notice } from "@/components/ui/Notice";
 import { LANGUAGE_NAMES, type SupportedLanguage } from "@/domain/languages";
 import { formatClock, useRecorder, type VoiceClip } from "@/hooks/useRecorder";
 import { request } from "@/lib/api";
-import { DOCUMENT_TYPES, checkUpload } from "@/lib/upload";
+import { shrinkPhoto } from "@/lib/photo";
+import { DOCUMENT_TYPES, checkNoteSize, checkUpload } from "@/lib/upload";
 import { IntakeProgress, stagesFor, type IntakeStage } from "./IntakeProgress";
 
 const STARTERS = [
@@ -78,10 +79,13 @@ export function IntakeComposer({ language, onLanguageChange, mockMode, onCreated
     setError(null);
     setStages(stagesFor({ voice: Boolean(clip), document: Boolean(file), mockMode }));
     try {
+      const page = file && (await shrinkPhoto(file));
+      const problem = checkNoteSize(page, clip?.blob ?? null);
+      if (problem) throw new Error(problem);
       const form = new FormData();
       form.append("text", text);
       form.append("languageHint", language);
-      if (file) form.append("file", file);
+      if (page) form.append("file", page);
       if (clip) form.append("audio", clip.blob, clip.fileName);
       const result = await request<IntakeResult>("/api/intake", { method: "POST", body: form });
       setText("");

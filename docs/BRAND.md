@@ -135,6 +135,7 @@ The hackathon limit is two minutes, and the first 15 seconds have to land.
 
 **Recording notes**
 - Record the app at 1920×1080. The call page fits one screen at that size.
+- Calls are practice: an AI plays the company. Keep the line that says so in the shot.
 - Simulation mode gives the same call every time: safe, money question, OTP request, ticket number. If you record in simulation, say so on screen or in the description.
 - Keep text inside the middle 90% of the frame. For vertical video, stack कल above आज.
 - Three sounds are enough: a pen stroke, a phone line hum, and silence.

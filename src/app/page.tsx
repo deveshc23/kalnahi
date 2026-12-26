@@ -6,11 +6,13 @@ import { AppFooter } from "@/components/AppFooter";
 import { AppHeader } from "@/components/AppHeader";
 import { TomorrowToday } from "@/components/brand/TomorrowToday";
 import { IntakeComposer, type IntakeResult } from "@/components/intake/IntakeComposer";
+import { SampleTag } from "@/components/tasks/SampleTag";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import type { Workspace } from "@/components/tasks/types";
 import { button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/Notice";
 import type { SupportedLanguage } from "@/domain/languages";
+import { isSample } from "@/domain/samples";
 import { useAdaptivePolicy, withTransition } from "@/hooks/useAdaptivePolicy";
 import { request } from "@/lib/api";
 
@@ -61,9 +63,23 @@ export default function WorkspacePage() {
   async function loadSamples() {
     try {
       await request("/api/session/seed", { method: "POST" });
+      setNote(null);
       await load();
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "The samples didn't load. Try again.");
+    }
+  }
+
+  async function clearSamples() {
+    try {
+      await request("/api/session/seed", { method: "DELETE" });
+      const next = await request<Workspace>("/api/workspace");
+      withTransition(() => {
+        setData(next);
+        setNote({ tone: "done", text: "The samples are gone." });
+      });
+    } catch (err) {
+      setNote({ tone: "ask", text: err instanceof Error ? err.message : "The samples are still here. Try again." });
     }
   }
 
@@ -118,6 +134,16 @@ export default function WorkspacePage() {
               </p>
             )}
           </div>
+          {data?.tasks.some(isSample) && (
+            <p className="mt-2 flex flex-wrap items-center gap-x-4">
+              <span>
+                Tasks marked <SampleTag /> are made up, so you can look around.
+              </span>
+              <button type="button" onClick={() => void clearSamples()} className={button("text")}>
+                Clear the samples
+              </button>
+            </p>
+          )}
 
           <div className="mt-6">
             {loadError ? (

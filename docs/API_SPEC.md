@@ -33,6 +33,10 @@ Bootstraps anonymous session if absent (optionally seeds 3 realistic demo scenar
 ### `POST /api/session/seed`
 Idempotently loads the 3 realistic Indian demo scenarios (*Refund Dispute w/ OTP Trap*, *Confusing Hospital/Insurance Bill*, *Intersecting Dentist + Utility Follow-Up*) into the current session.
 
+### `DELETE /api/session/seed`
+Clears the sample tasks and everything that hangs on them: steps, messages, documents, links, calls and recaps. The person's own tasks stay, and the samples don't come back by themselves.
+- **Response `200`:** `{ ok: true }`. Without a session, `401`.
+
 ### `DELETE /api/session`
 Atomically purges all data owned by the current session (`ON DELETE CASCADE`) and clears the cookie (privacy purge).
 
@@ -43,8 +47,8 @@ Atomically purges all data owned by the current session (`ON DELETE CASCADE`) an
 ### `POST /api/intake`
 Accepts `multipart/form-data` OR `application/json`:
 - `text?: string` (max 4,000 chars)
-- `file?: File` (optional PDF/PNG/JPG/WEBP, max 10 MB, MIME + magic-byte checked)
-- `audio?: File` (optional WebM/WAV/MP3, max 10 MB)
+- `file?: File` (optional PDF/PNG/JPG/WEBP, max 4 MB, MIME + magic-byte checked). The browser makes larger photos smaller before it sends them
+- `audio?: File` (optional WebM/WAV/MP3, max 4 MB together with the file)
 - `languageHint?: "en" | "hi" | "hinglish" | "mr" | "ta"`
 
 **Server Pipeline:**
@@ -54,6 +58,8 @@ Accepts `multipart/form-data` OR `application/json`:
 4. `DecisionAdapter.scoreTaskStakes()` (`Sarvam Prism`) scores urgency, risk & stakes
 5. `Mayura` (`TranslateAdapter`) produces plain-language summary in adapted language
 6. Updates `memory_cards` + logs implicit `language_switched` / `voice_intake` adaptation signal
+
+Every Sarvam step finishes before the first row is written, so a note is saved whole or not at all. If 105B's answer can't be used twice in a row, the response is `502` with a message for the person. A file without readable text gives `422`.
 - **Response `201`:** `{ tasks, links, document?, adaptationUpdate? }`
 
 ---
@@ -70,7 +76,7 @@ Updates `status`, `dueDate`, or triggers `snooze` (automatically increments `sno
 Marks step complete/incomplete and refreshes the task's `memory_cards` summary automatically.
 
 ### `POST /api/tasks/[id]/drafts`
-Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft.
+Generates (or regenerates in a simpler/firmer tone or different language: `en | hi | hinglish | mr | ta`) an `email | whatsapp | formal_letter` draft. A new version starts from the latest one, with the edits the person saved, so its facts stay the same. Only a task without a message gets one written from the note. (With `MOCK_MODE=true`, every version comes from a template.)
 
 ### `PATCH /api/drafts/[id]`
 Saves user edits to a draft. Compares length/tone diff against `original_body` and emits `draft_edited` signal so future drafts adapt automatically!
@@ -106,7 +112,8 @@ Body: `{ decision: "BLOCK_AND_DEFLECT" | "APPROVE_ONCE" | "TAKE_OVER" }`.
 Logs user decision, emits `safety_confirmed` or `safety_override` adaptation signal, and if `BLOCK_AND_DEFLECT`, generates a polite firm Hinglish deflection (*"Main OTP ya card number share nahi kar sakta, kripya ticket ID bhej dijiye"*).
 
 ### `POST /api/calls/[id]/end`
-Marks call ended, summarizes outcome + reference number via `Sarvam 105B`, updates `memory_cards` + `task_steps`, emits `call_resolved` signal.
+Marks the call ended, summarizes it via `Sarvam 105B`, updates `memory_cards`, emits `call_resolved` signal. Every call is practice: `outcomeSummary` starts with a line that says so, in the language of the call, and no step is ticked. If the other side never spoke, that line is all there is, and the task keeps its recap.
+- **Response `200`:** `{ ok, outcomeSummary, nextAction }`. `nextAction` is the task's next open step.
 
 ---
 
@@ -132,4 +139,4 @@ Returns `{ ok: true, mockMode, dbReady, version }` (never exposes secret keys or
 ## 7. Rate Limits & Error Codes
 
 - Rate limit (per signed session): max `20` live intake/call turns per minute in `MOCK_MODE=false` (`120/min` in mock mode) to protect Sarvam credits.
-- Standard error codes: `INVALID_INPUT (400)`, `UNSUPPORTED_FILE (415)`, `FILE_TOO_LARGE (413)`, `UNAUTHORIZED_SESSION (401)`, `NOT_FOUND (404)`, `RATE_LIMITED (429)`, `SARVAM_CREDITS_EXHAUSTED (402)`, `SARVAM_UPSTREAM_ERROR (502)`.
+- Standard error codes: `INVALID_INPUT (400)`, `UNSUPPORTED_FILE (415)`, `FILE_TOO_LARGE (413)`, `UNREADABLE_DOCUMENT (422)`, `UNAUTHORIZED_SESSION (401)`, `NOT_FOUND (404)`, `RATE_LIMITED (429)`, `SARVAM_CREDITS_EXHAUSTED (402)`, `SARVAM_UPSTREAM_ERROR (502)`.

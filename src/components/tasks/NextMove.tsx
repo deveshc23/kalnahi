@@ -9,10 +9,6 @@ interface NextMoveProps {
   taskId: string;
   steps: TaskStep[];
   memory: MemoryCard | null;
-  /** What the last call settled, such as a ticket number. */
-  callOutcome: string | null;
-  /** After a call the memory card also says what to wait for. */
-  awaitingReply: boolean;
   policy: ComputedUiPolicy;
   hasDocument: boolean;
   onOpen: (section: "document" | "message") => void;
@@ -22,12 +18,9 @@ interface NextMoveProps {
 }
 
 /** Where you left off, and the one thing to do now. In guided mode it shows a single step, large. */
-export function NextMove({ taskId, steps, memory, callOutcome, awaitingReply, policy, hasDocument, onOpen, onDone, onReplayed, onSilent }: NextMoveProps) {
+export function NextMove({ taskId, steps, memory, policy, hasDocument, onOpen, onDone, onReplayed, onSilent }: NextMoveProps) {
   const current = steps.find((s) => s.isCompleted !== 1);
   const guided = policy.stepGranularity === "atomic";
-  const description = (current?.stepType === "confirm_outcome" && callOutcome) || current?.descriptionPlain;
-  /** The standard panel already opens with the outcome. */
-  const repeats = description === memory?.lastSummary;
   const size = guided ? "lg" : "md";
 
   if (!current) {
@@ -36,7 +29,7 @@ export function NextMove({ taskId, steps, memory, callOutcome, awaitingReply, po
         <h2 id="next-title" className="text-3xl">
           Finished. Today, not tomorrow.
         </h2>
-        <p className="mt-2 text-plate-ink-2">{callOutcome ?? memory?.lastSummary ?? "Every step is done."}</p>
+        <p className="mt-2 text-plate-ink-2">{memory?.lastSummary ?? "Every step is done."}</p>
         <Link href="/" className={button("onStop", "md", "mt-5")}>
           Back to your tasks
         </Link>
@@ -58,6 +51,8 @@ export function NextMove({ taskId, steps, memory, callOutcome, awaitingReply, po
     <StepAction key="act" step={current} taskId={taskId} hasDocument={hasDocument} size={size} onOpen={onOpen} onDone={onDone} />
   );
   const actionTicksIt = current.stepType === "confirm_outcome" || (current.stepType === "review_doc" && !hasDocument);
+  /** Practising doesn't make the call, so there is always a way to say that it's made. */
+  const canTick = !actionTicksIt && (guided || current.stepType === "make_call");
 
   return (
     <section className="rounded-lg bg-board p-6 sm:p-8" aria-labelledby="next-title">
@@ -69,26 +64,22 @@ export function NextMove({ taskId, steps, memory, callOutcome, awaitingReply, po
           <h2 id="next-title" className="mt-1 text-3xl">
             {current.title}
           </h2>
-          <p className="mt-3 max-w-prose text-lg">{description}</p>
+          <p className="mt-3 max-w-prose text-lg">{current.descriptionPlain}</p>
         </>
       ) : (
         <>
           <h2 id="next-title" className="text-xl">
             Where you left off
           </h2>
-          {memory && (
-            <p className="mt-2 max-w-prose">
-              {memory.lastSummary} {awaitingReply && memory.nextAction}
-            </p>
-          )}
+          {memory && <p className="mt-2 max-w-prose">{memory.lastSummary}</p>}
           <p className="mt-4 text-lg font-bold">{current.title}</p>
-          {!repeats && <p className="max-w-prose">{description}</p>}
+          <p className="max-w-prose">{current.descriptionPlain}</p>
         </>
       )}
       <div className="mt-6 flex flex-wrap gap-3">
         {/* People who prefer listening get the recap first. */}
         {policy.autoAudioRecap ? [listen, act] : [act, listen]}
-        {guided && !actionTicksIt && (
+        {canTick && (
           <button type="button" onClick={() => onDone(current)} className={button("quiet", size)}>
             <Check className="size-5" aria-hidden="true" />
             I&apos;ve done this
@@ -119,7 +110,7 @@ function StepAction({
       return (
         <Link href={`/tasks/${taskId}/call`} className={button("primary", size)}>
           <PhoneCall className="size-5" aria-hidden="true" />
-          Start call
+          Practise the call
         </Link>
       );
     case "send_draft":

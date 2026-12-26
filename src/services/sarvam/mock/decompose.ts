@@ -116,12 +116,12 @@ function makeTask(
       },
       {
         title: `Call ${them}`,
-        descriptionPlain: "KalNahi talks, and stops the moment anyone asks for an OTP or card number.",
+        descriptionPlain: "Practise it with KalNahi first. It stops the moment anyone asks for an OTP or card number.",
         stepType: "make_call",
       },
       {
         title: category === "booking_followup" ? "Keep the booking number" : "Keep the ticket number",
-        descriptionPlain: "KalNahi saves it here when the call ends, so you can pick this up any day.",
+        descriptionPlain: "Write it down before you hang up, so you can pick this up any day.",
         stepType: "confirm_outcome",
       },
     ],
@@ -129,12 +129,12 @@ function makeTask(
       ? found > 0
         ? `KalNahi read the document and found ${found} ${found === 1 ? "thing" : "things"} to check before you pay.`
         : "The document is here, and the message is written."
-      : `The message to ${them} is written, and KalNahi is ready to call.`,
-    nextAction: found > 0 ? "Check what KalNahi found, then send the message." : calls ? "Send the message, or let KalNahi call." : "Read the message and send it.",
+      : `The message to ${them} is written, and you can practise the call.`,
+    nextAction: found > 0 ? "Check what KalNahi found, then send the message." : calls ? "Send the message, or practise the call." : "Read the message and send it.",
     spokenScript:
       language === "en"
-        ? `Your ${vendorName ? `${vendorName} task` : "task"} is ready. Check the details, then send the message or let KalNahi call.`
-        : `${vendorName ? `${vendorName} wala kaam` : "Aapka kaam"} ready hai. Pehle details dekh lijiye, phir message bhej dijiye ya KalNahi se call karwaiye.`,
+        ? `Your ${vendorName ? `${vendorName} task` : "task"} is ready. Check the details, then send the message or practise the call.`
+        : `${vendorName ? `${vendorName} wala kaam` : "Aapka kaam"} ready hai. Pehle details dekh lijiye, phir message bhej dijiye ya call ki practice kijiye.`,
     draft: {
       channel: category === "booking_followup" ? "whatsapp" : "email",
       ...writeDraft({

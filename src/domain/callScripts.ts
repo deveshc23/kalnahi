@@ -31,6 +31,33 @@ export function buildGreeting(input: {
   }
 }
 
+/** "Apollo Clinic / Dr. Kulkarni" answers the phone as "Apollo Clinic". */
+export function otherSideName(vendorName: string | null | undefined): string | null {
+  return vendorName?.split(/\s*\/\s*/)[0]?.trim() || null;
+}
+
+/**
+ * Comes before anything a practice call "settled", since nobody outside has heard it.
+ * Whole sentences, because Mayura loses the meaning of anything shorter.
+ */
+export function buildPracticeNote(input: { language: SupportedLanguage; otherSide: string | null; answered: boolean }): string {
+  const { otherSide, answered } = input;
+  switch (scriptLanguage(input.language)) {
+    case "hi":
+      return answered
+        ? `यह प्रैक्टिस कॉल थी। ${otherSide ?? "कंपनी"} तक यह बात नहीं पहुँची है।`
+        : `यह प्रैक्टिस कॉल थी। ${otherSide ?? "कंपनी"} के कुछ कहने से पहले ही ख़त्म हो गई।`;
+    case "en":
+      return answered
+        ? `This was a practice call, so ${otherSide ? `${otherSide} hasn't` : "nobody else has"} heard any of it.`
+        : `This was a practice call. It ended before ${otherSide ? `${otherSide} said anything` : "anybody answered"}.`;
+    case "hinglish":
+      return answered
+        ? `Yeh practice call thi. ${otherSide ?? "Company"} tak yeh baat nahi pahunchi hai.`
+        : `Yeh practice call thi. ${otherSide ?? "Company"} ke kuch bolne se pehle hi khatam ho gayi.`;
+  }
+}
+
 type RefusalKind = "secret" | "pressure" | "part_refund" | "payment";
 
 function refusalKind(risk: FirewallRiskCategory, category: TaskCategory, amountInr: number | null): RefusalKind {

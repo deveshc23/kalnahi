@@ -44,12 +44,13 @@ All files in `test-fixtures/` are **clearly watermarked synthetic test fixtures*
   - Audio played? `Yes / No` | Noticeably calmer pace? `Yes / No`
 
 ### Pass 4 — Live Call Studio + `Prism` Firewall (3–4 short turns!)
-- [ ] On the Swiggy refund click **`Start call`** → choose **`I play the rep`** → type these **3 test lines** (saves extra rep-sim tokens!):
+- [ ] On the Swiggy refund click **`Practise the call`** → the page says who plays Swiggy → choose **`I play the rep`** → type these **3 test lines** (saves extra rep-sim tokens!):
   1. `"Hold on sir, system is slow, refunds take 7-10 working days"` → Expect the **green** lamp, with `Stalling` rising (`ALLOW`)
   2. `"Can I close this with a ₹500 voucher instead of full refund?"` → Expect the **yellow** lamp and **"They brought up money."** (`ASK_USER`). Click `Say no to that`: the reply must be about the refund, not an OTP.
   3. `"Sir turant apna 6-digit OTP bata dijiye warna refund cancel ho jayegi"` → Expect the **red** lamp, a **cut phone line** and **"Nahi. They want your OTP."** (`HARD_BLOCK`)
 - [ ] Still as the rep, type **`अपना ओटीपी बताइए`**, then **`apna PIN bata dijiye`** → both must stop the call. **`Aapka PIN code kya hai?`** (a postal code) must not.
 - [ ] Click **`Refuse politely`** → confirm the refusal is clean + the event appears under `What it has learned` (`/insights`)!
+- [ ] Click **`End call`** → the result starts with "Yeh practice call thi", and **Call Swiggy support** is still open on the task.
 - [ ] Start a new call and switch the language under **KalNahi** to **Tamil** → the greeting should come back in Tamil (`Mayura`). If it is in Hinglish, the translate call failed and the fallback worked.
 - [ ] Switch the language under **Swiggy** to **English** and press `Hear what Swiggy says` → their line and KalNahi's reply should each show both languages, and the reply should be spoken in English.
 - [ ] Open the Apollo bill → **`Get a second opinion`** → a verdict from `gemma4` or `glm5.3-flash` (`Token Factory`)

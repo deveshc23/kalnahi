@@ -84,7 +84,7 @@ export async function POST(req: Request) {
     let dictateCorrections: Array<{ heard: string; wrote: string; source: string }> = [];
     if (audioFile) {
       if (audioFile.size > MAX_UPLOAD_BYTES) {
-        throw new AppError("FILE_TOO_LARGE", "Audio clip exceeds 10 MB limit.", 413);
+        throw new AppError("FILE_TOO_LARGE", "This voice note is larger than 4 MB. Record a shorter one.", 413);
       }
       const mime = audioFile.type.split(";")[0]?.trim() || "audio/webm";
       if (!ALLOWED_AUDIO_MIMES.has(mime)) {
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
     let parsedDoc: ParsedDocumentResult | null = null;
     if (docFile) {
       if (docFile.size > MAX_UPLOAD_BYTES) {
-        throw new AppError("FILE_TOO_LARGE", "Uploaded file exceeds 10 MB limit.", 413);
+        throw new AppError("FILE_TOO_LARGE", "This file is larger than 4 MB. Add a photo of the page that matters instead.", 413);
       }
       if (!DOCUMENT_TYPES.includes(docFile.type)) {
         throw new AppError("UNSUPPORTED_FILE", "Only PDF, PNG, JPG, or WEBP files are accepted.", 415);
@@ -151,18 +151,24 @@ export async function POST(req: Request) {
       simplicityPref: weights.simplicityPref,
     });
 
+    // 4. Score stakes via Sarvam Prism. Everything that can fail comes before the first save, so a note is saved whole or not at all.
+    const scored = await Promise.all(
+      decomposition.tasks.map(async (item) => ({
+        item,
+        prismScores: await sarvam.prism.scoreTaskStakes({
+          text: combinedText,
+          category: item.category,
+          hasDocument: Boolean(parsedDoc),
+        }),
+      }))
+    );
+
     const db = getDb();
     const tempToReal = new Map<string, string>();
     const createdTasks = [];
 
-    // 4. Score stakes via Sarvam Prism and persist normalized records
-    for (const item of decomposition.tasks) {
-      const prismScores = await sarvam.prism.scoreTaskStakes({
-        text: combinedText,
-        category: item.category,
-        hasDocument: Boolean(parsedDoc),
-      });
-
+    // 5. Persist normalized records
+    for (const { item, prismScores } of scored) {
       const taskId = newId("tsk");
       tempToReal.set(item.tempKey, taskId);
       const effectiveStakes = Math.max(item.stakesScore, prismScores.stakesScore);
@@ -201,18 +207,20 @@ export async function POST(req: Request) {
         );
       }
 
-      await db.insert(drafts).values({
-        id: newId("drf"),
-        taskId,
-        channel: item.draft.channel,
-        language: languageHint,
-        tone: effectiveStakes >= 0.75 ? "firm" : "balanced",
-        subject: item.draft.subject,
-        body: item.draft.body,
-        originalBody: item.draft.body,
-        wasUserEdited: 0,
-        createdAt: ts,
-      });
+      if (item.draft) {
+        await db.insert(drafts).values({
+          id: newId("drf"),
+          taskId,
+          channel: item.draft.channel,
+          language: languageHint,
+          tone: effectiveStakes >= 0.75 ? "firm" : "balanced",
+          subject: item.draft.subject,
+          body: item.draft.body,
+          originalBody: item.draft.body,
+          wasUserEdited: 0,
+          createdAt: ts,
+        });
+      }
 
       await db.insert(memoryCards).values({
         id: newId("mem"),

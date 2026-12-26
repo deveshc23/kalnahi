@@ -23,7 +23,7 @@
 ### Milestone 3 — Core API Routes & Workspace UI *(Day 2: Dec 26)*
 - **Objective:** Deliver the calm, fintech-grade unified workspace (`/`), Omni-Intake (text + file drop + voice mic), and Task Execution Workbench (`/tasks/[id]`) with intersecting task links, drafts, memory cards & adaptive UI CSS variables.
 - **Included:** `/api/workspace`, `/api/intake`, `/api/tasks/[id]`, `/api/drafts/[id]`, `/api/tasks/[id]/speak`, `/api/feedback`, `/api/insights`, `src/components/intake/*`, `src/components/tasks/*`, `src/components/adaptive/*`.
-- **Testing:** Manual desktop + mobile (`375px`) verification; API route validation tests (bad MIME, >10 MB, invalid JSON, missing task ID).
+- **Testing:** Manual desktop + mobile (`375px`) verification; API route validation tests (bad MIME, >4 MB, invalid JSON, missing task ID).
 - **Definition of Done:** Judge opens `/` → clicks a scenario OR enters a compound Hinglish task → sees intersecting linked tasks, decoded document facts, draft, spoken recap, and real UI adaptation after clicking *"Explain simpler"*.
 
 ### Milestone 4 — Live Voice Call Studio & `Sarvam Prism` Safety Firewall *(Day 3: Dec 27)*

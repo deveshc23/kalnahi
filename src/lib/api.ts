@@ -19,7 +19,9 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   }
   const body = (await res.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
   if (!res.ok || body === null) {
-    throw new RequestError(body?.error?.message ?? "That didn't work. Try again.", res.status);
+    // The host can refuse a large request itself, before a route gets to explain it.
+    const fallback = res.status === 413 ? "That's too large to send. Try a smaller file or a shorter voice note." : "That didn't work. Try again.";
+    throw new RequestError(body?.error?.message ?? fallback, res.status);
   }
   return body;
 }

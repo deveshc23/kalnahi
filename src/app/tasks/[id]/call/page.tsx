@@ -14,6 +14,7 @@ import type { TaskDetail } from "@/components/tasks/types";
 import { button } from "@/components/ui/button";
 import { LanguageSelect } from "@/components/ui/LanguageSelect";
 import { Notice } from "@/components/ui/Notice";
+import { otherSideName } from "@/domain/callScripts";
 import { LANGUAGE_NAMES, type SupportedLanguage } from "@/domain/languages";
 import { useAdaptivePolicy } from "@/hooks/useAdaptivePolicy";
 import { useLiveCall, type CallTurn, type RepMode } from "@/hooks/useLiveCall";
@@ -40,7 +41,9 @@ export default function CallPage() {
   useAdaptivePolicy(call.policy ?? detail?.uiPolicy);
 
   const task = detail?.task;
-  const otherSide = task?.vendorName?.split(/\s*\/\s*/)[0]?.trim() || "the support rep";
+  const otherSide = otherSideName(task?.vendorName) ?? "the support rep";
+  // Nobody is really phoned, and the page says so the whole time.
+  const playedBy = call.mode === "human_mic" ? "You play" : mockMode ? "A script plays" : "An AI plays";
   const about = [task?.referenceId, task?.amountInr ? formatInr(task.amountInr) : null].filter(Boolean).join(", ");
   const lastTurn = call.turns.at(-1);
   const repLines = call.turns.filter((t) => t.speaker === "rep").length;
@@ -85,14 +88,21 @@ export default function CallPage() {
           </div>
         </div>
 
-        <div className={cn("mt-1", makeRoom && "max-lg:sr-only")}>
-          <h1 className="text-2xl sm:text-3xl">
-            {ended ? "Called" : "Calling"} {otherSide}
+        <div className="mt-1">
+          <h1 className={cn("text-2xl sm:text-3xl", makeRoom && "max-lg:sr-only")}>
+            Practice call{task && ` with ${otherSide}`}
           </h1>
-          <p className="text-ink-2 sm:mt-1">
-            {about && `About ${about}. `}
-            {mockMode && <span className="lg:hidden">Demo. </span>}
-            {call.startedAt && <CallClock since={call.startedAt} running={!ended} />}
+          <p className="sm:mt-1">
+            {makeRoom && <span className="font-semibold lg:hidden">Practice call. </span>}
+            {task && (
+              <span className="font-semibold">
+                {playedBy} {otherSide}.{" "}
+              </span>
+            )}
+            <span className={cn("text-ink-2", makeRoom && "max-lg:hidden")}>
+              {about && <span className="max-sm:hidden">About {about}. </span>}
+              {call.startedAt && <CallClock since={call.startedAt} running={!ended} />}
+            </span>
           </p>
         </div>
 
@@ -184,10 +194,10 @@ export default function CallPage() {
               {call.outcome ? (
                 <section className="on-plate rounded-lg bg-plate p-6 text-plate-ink" aria-labelledby="outcome-title">
                   <h2 id="outcome-title" className="text-2xl">
-                    Done today, not tomorrow.
+                    {repLines > 0 ? "Now you know what to say." : "The call is over."}
                   </h2>
                   <p className="mt-2">{call.outcome.outcomeSummary}</p>
-                  <p className="mt-2 font-semibold">{call.outcome.nextAction}</p>
+                  <p className="mt-2 font-semibold">Next: {call.outcome.nextAction}</p>
                   <div className="mt-5 flex flex-wrap gap-3">
                     <Link href={`/tasks/${taskId}`} className={button("onStop")}>
                       Back to the task
@@ -197,7 +207,7 @@ export default function CallPage() {
                       onClick={() => void call.start(call.language, call.mode)}
                       className={button("quiet", "md", "bg-plate-2 text-white hover:bg-ink-2")}
                     >
-                      Call again
+                      Practise again
                     </button>
                   </div>
                 </section>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { drafts, tasks } from "@/db/schema";
@@ -38,6 +38,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const weights = await getPolicyWeights(sessionId, task.category as TaskCategory);
     const chosenTone = body.tone ?? (weights.assertivenessPref >= 0.68 ? "firm" : weights.assertivenessPref <= 0.38 ? "collaborative" : "balanced");
 
+    const [current] = await db.select({ body: drafts.body }).from(drafts).where(eq(drafts.taskId, id)).orderBy(desc(drafts.createdAt)).limit(1);
+
     const generated = await getSarvamAdapters().llm.generateDraft({
       taskTitle: task.title,
       category: task.category as TaskCategory,
@@ -49,6 +51,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       tone: chosenTone,
       simplicityPref: weights.simplicityPref,
       contextSummary: task.originalInputText,
+      currentMessage: current?.body ?? null,
     });
 
     const draftRow = {

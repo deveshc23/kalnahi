@@ -99,3 +99,53 @@ Every significant product or technical decision is recorded here with rationale,
 - **Why:** The guaranteed rule only knew the Latin spelling "OTP", so `ओटीपी` or a plain "PIN" depended on the model's score alone.
 - **Trade-Offs:** It stops on any mention, including "never share your OTP". Words with an innocent second meaning need more context: a postal PIN code, आधार ("basis") and பின் ("after") pass.
 - **Reversible?** Yes. The patterns are one table, and each has a test.
+
+---
+
+## ADR-011: 105B Answers Without Thinking First, and Every Answer Is Checked
+- **Status:** Accepted
+- **Decision:** Plans, messages, bill facts and call summaries ask Sarvam 105B with `reasoning_effort: "none"` and `max_tokens: 4000`. `src/services/sarvam/live/answers.ts` checks every answer and repairs small slips, and KalNahi asks once more if an answer can't be used. If that fails too, it says so and saves nothing. It no longer shows a template as if it were a plan. A message with a blank to fill in, such as "[accept / reject]", can't be used either, because it is sent as it is.
+- **Offers on Paper:** Before the summary of a document, 105B writes down what the person loses by agreeing (`lostByAgreeing`). Without that, a few summaries said "you must accept" a voucher that waives the refund. With it, none of nine did.
+- **Why:** Thinking counts towards `max_tokens`. With the old limit of 1,800, three of five answers spent 1,799 tokens on thinking and came back empty. With thinking off, all 56 test answers were complete, most of them within 5 seconds.
+- **Alternatives Considered:** Only raising the limit to 6,000 (2 of 3 answers usable, 9 to 21 seconds); `response_format: json_object` (2 of 3 usable, and one changed the order number); `reasoning_effort: "low"` (0 of 3 usable).
+- **Trade-Offs:** Sarvam's API reference doesn't list `none` for 105B, although it works. If that changes, answers will be cut off again, and `sarvam_answer_unusable` will show up in the logs.
+- **Reversible?** Yes. It is one setting in `askForJson`.
+
+---
+
+## ADR-012: One Note Is at Most 4 MB, and Photos Are Made Smaller in the Browser
+- **Status:** Accepted
+- **Decision:** A file and a voice note together can be up to 4 MB. The browser turns any photo over 1.5 MB into a JPEG of about 4.5 megapixels before it sends it (`src/lib/photo.ts`). A PDF over 4 MB is refused as soon as it is added, with a hint to add a photo of the page instead.
+- **Why:** Vercel refuses a request over 4.5 MB before KalNahi sees it. The old limit of 10 MB let an ordinary phone photo through, and it then failed with "That didn't work. Try again."
+- **Alternatives Considered:** Uploading straight to file storage. That would keep people's bills on a server, which ADR-006 rules out.
+- **Trade-Offs:** Very small print on a large poster could get lost. An A4 page keeps about 200 dots per inch, which is enough to read a bill.
+- **Reversible?** Yes. Both limits are constants.
+
+---
+
+## ADR-013: Calls Are Practice, and Everything Saved From One Says So
+- **Status:** Accepted
+- **Decision:** KalNahi doesn't phone anyone yet: an AI plays the company, or the person does. The call page says so the whole time. The saved result starts with a fixed line such as "This was a practice call, so Swiggy hasn't heard any of it", written by hand in Hindi, English and Hinglish and translated by Mayura for the rest. A practice call ticks no step, and the spoken recap stays about the real task. If nobody answered before it ended, 105B isn't asked for a summary, because it makes up a whole conversation.
+- **Why:** The AI makes up ticket numbers and dates. Saved without a label, they told people to wait three days for a refund that nobody had asked Swiggy for.
+- **Trade-Offs:** "Call Swiggy support" used to be ticked after a call. Now the person ticks it once they've made the real one.
+- **Reversible?** Yes. Once KalNahi can phone a company, a real call can tick the step and keep its ticket number.
+
+---
+
+## ADR-014: Samples Are Labelled, and Recognised by the Note They Came From
+- **Status:** Accepted
+- **Decision:** The three sample tasks carry a "Sample" tag on their card, on their page and in the Finished list. "Clear the samples" removes them and leaves the person's own tasks alone. A task is a sample when its original note is one of the three fixed notes in `src/domain/samples.ts`.
+- **Why:** The samples load on the first visit, so that nobody starts with an empty page. Without a label, a stranger's hospital bill sat next to the person's own tasks and looked just as real.
+- **Alternatives Considered:** An `is_sample` column. It needs a migration of a live database, and samples that people already have would stay unlabelled.
+- **Trade-Offs:** Changing the wording of a sample's note removes the label from samples loaded before the change.
+- **Reversible?** Yes. A column can replace `isSample()` without touching the screens.
+
+---
+
+## ADR-015: A Rewrite Starts From the Message on the Page
+- **Status:** Accepted
+- **Decision:** Asking for a message in another language, tone or channel sends 105B the latest version, with the edits the person saved. The note is used only for a task's first message.
+- **Why:** Every rewrite used to be a new message made from the note. That lost the person's edits, and about half of the messages in Indian languages got a fact wrong: "I cancelled the order", when Swiggy had. Starting from the message, none of the last 25 test rewrites changed a fact.
+- **Alternatives Considered:** More instructions about who did what. They fixed the Swiggy message and broke others: a passport message asked the landlord for money.
+- **Trade-Offs:** A mistake in the first message is carried into its rewrites, until the person corrects it.
+- **Reversible?** Yes. Leave out `currentMessage`, and messages are written from the note again.
