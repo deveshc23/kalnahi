@@ -75,7 +75,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     {
       id: t1,
       sessionId,
-      title: "Resolve Swiggy delayed refund (₹2,450)",
+      title: "Get the ₹2,450 Swiggy refund",
       category: "refund_dispute",
       status: "ready",
       priorityScore: 84,
@@ -94,7 +94,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     {
       id: t2,
       sessionId,
-      title: "Verify Apollo discharge bill (₹2,200 duplicate fee)",
+      title: "Check the Apollo bill for a double charge",
       category: "health_admin",
       status: "ready",
       priorityScore: 92,
@@ -113,7 +113,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     {
       id: t3,
       sessionId,
-      title: "Reschedule Dr. Kulkarni follow-up call",
+      title: "Move Dr. Kulkarni to Monday morning",
       category: "booking_followup",
       status: "ready",
       priorityScore: 68,
@@ -137,23 +137,23 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     targetTaskId: t3,
     relationType: "depends_on",
     sharedEntityJson: JSON.stringify({
-      contextNote: "Extracted from same Hinglish voice note — Mummy's hospital discharge",
+      contextNote: "Both came from one voice note about Mummy's hospital discharge",
       vendorGroup: "Apollo Healthcare",
     }),
   });
 
   await db.insert(taskSteps).values([
-    { id: newId("stp"), taskId: t1, stepOrder: 1, title: "Confirm order & refund SLA", descriptionPlain: "Order ORD-99214 · ₹2,450 · delayed 10 days past cancellation.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
-    { id: newId("stp"), taskId: t1, stepOrder: 2, title: "Send formal grievance email", descriptionPlain: "Pre-written draft cites SLA breach and requests ticket confirmation.", stepType: "send_draft", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t1, stepOrder: 3, title: "Run guarded Hinglish call (OTP trap demo)", descriptionPlain: "Watch Sarvam Prism catch retention stalls and hard-block any OTP ask live.", stepType: "make_call", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t1, stepOrder: 4, title: "Log escalation ticket ID", descriptionPlain: "Saved automatically into your Memory Card after the call.", stepType: "confirm_outcome", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t1, stepOrder: 1, title: "Confirm the order and the delay", descriptionPlain: "Order ORD-99214 was cancelled 10 days ago. The ₹2,450 hasn't come back.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
+    { id: newId("stp"), taskId: t1, stepOrder: 2, title: "Send the complaint email", descriptionPlain: "It says the refund is late and asks for a ticket number.", stepType: "send_draft", isCompleted: 1, completedAt: ts },
+    { id: newId("stp"), taskId: t1, stepOrder: 3, title: "Call Swiggy support", descriptionPlain: "KalNahi talks, and stops the moment anyone asks for your OTP.", stepType: "make_call", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t1, stepOrder: 4, title: "Keep the ticket number", descriptionPlain: "KalNahi saves it here when the call ends.", stepType: "confirm_outcome", isCompleted: 0, completedAt: null },
 
-    { id: newId("stp"), taskId: t2, stepOrder: 1, title: "Flag duplicate consumables line", descriptionPlain: "₹2,200 Consumables Pack B appears twice on INV-AP-88214.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
-    { id: newId("stp"), taskId: t2, stepOrder: 2, title: "Request itemized revision", descriptionPlain: "Share pre-written plain-language message with billing desk.", stepType: "send_draft", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t2, stepOrder: 3, title: "Play Hindi audio recap for parent", descriptionPlain: "Uses Bulbul TTS at a calm pace so no detail gets missed.", stepType: "reminder", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t2, stepOrder: 1, title: "Find the double charge", descriptionPlain: "Consumables Pack B, ₹2,200, is on invoice INV-AP-88214 twice.", stepType: "review_doc", isCompleted: 1, completedAt: ts },
+    { id: newId("stp"), taskId: t2, stepOrder: 2, title: "Ask the billing desk to correct it", descriptionPlain: "The WhatsApp message is ready. Read it once and send it.", stepType: "send_draft", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t2, stepOrder: 3, title: "Play the recap for your parent", descriptionPlain: "A short spoken summary at a calm pace, so nothing gets missed.", stepType: "reminder", isCompleted: 0, completedAt: null },
 
-    { id: newId("stp"), taskId: t3, stepOrder: 1, title: "Confirm preferred Monday slot", descriptionPlain: "10:00 AM–11:30 AM avoids travel rush.", stepType: "review_doc", isCompleted: 0, completedAt: null },
-    { id: newId("stp"), taskId: t3, stepOrder: 2, title: "Place quick Hinglish reschedule call", descriptionPlain: "Confirm new slot and save doctor instructions.", stepType: "make_call", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t3, stepOrder: 1, title: "Pick a time on Monday", descriptionPlain: "10:00 to 11:30 in the morning avoids the traffic.", stepType: "review_doc", isCompleted: 0, completedAt: null },
+    { id: newId("stp"), taskId: t3, stepOrder: 2, title: "Call the clinic to move it", descriptionPlain: "KalNahi confirms the new time and notes any instructions.", stepType: "make_call", isCompleted: 0, completedAt: null },
   ]);
 
   await db.insert(documents).values({
@@ -165,19 +165,19 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     mimeType: "application/pdf",
     byteSize: 284120,
     extractedJson: JSON.stringify({
-      Patient: "Demo Case (Redacted)",
+      Patient: "Name hidden (sample bill)",
       Invoice: "INV-AP-88214",
-      "Total Billed": "₹18,450",
-      "Suspected Duplicate": "Consumables Pack B — ₹2,200",
-      "Claim Window": "48 hours",
+      "Total billed": "₹18,450",
+      "Charged twice": "Consumables Pack B, ₹2,200",
+      "Claim window": "48 hours",
     }),
     plainSummary:
-      "Total bill is ₹18,450. One ₹2,200 consumables pack appears billed twice. Ask the billing desk for an itemized correction before paying or submitting insurance.",
+      "The bill is ₹18,450, and one ₹2,200 consumables pack looks charged twice. Ask the billing desk to correct it before you pay or send it to insurance.",
     summaryLanguage: "hinglish",
     ocrConfidence: 0.92,
     redFlagsJson: JSON.stringify([
-      "Potential duplicate charge: Consumables Pack B (₹2,200) appears on page 1 and page 2.",
-      "High stakes medical/insurance window closes within 48 hours.",
+      "Consumables Pack B (₹2,200) is on line 4 and again on line 9.",
+      "The insurance claim has to go in within 48 hours.",
     ]),
     createdAt: ts,
   });
@@ -189,10 +189,10 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       channel: "email",
       language: "en",
       tone: "firm",
-      subject: "Formal Refund Escalation — Order ORD-99214 (₹2,450)",
-      body: "Dear Swiggy Grievance Team,\n\nMy cancelled order ORD-99214 refund of ₹2,450 has been pending for 10 days, well past your stated SLA.\n\nPlease confirm the reversal UTR / escalation ticket ID in writing within 48 hours. Kindly note I will not share any OTP or card details over phone calls.\n\nRegards.",
+      subject: "Refund not received: order ORD-99214 (₹2,450)",
+      body: "Dear Swiggy Grievance Team,\n\nMy cancelled order ORD-99214 refund of ₹2,450 has been pending for 10 days, well past the time you promised.\n\nPlease confirm the reversal UTR or escalation ticket number in writing within 48 hours. I will not share any OTP or card details over the phone.\n\nRegards.",
       originalBody:
-        "Dear Swiggy Grievance Team,\n\nMy cancelled order ORD-99214 refund of ₹2,450 has been pending for 10 days, well past your stated SLA.\n\nPlease confirm the reversal UTR / escalation ticket ID in writing within 48 hours. Kindly note I will not share any OTP or card details over phone calls.\n\nRegards.",
+        "Dear Swiggy Grievance Team,\n\nMy cancelled order ORD-99214 refund of ₹2,450 has been pending for 10 days, well past the time you promised.\n\nPlease confirm the reversal UTR or escalation ticket number in writing within 48 hours. I will not share any OTP or card details over the phone.\n\nRegards.",
       wasUserEdited: 0,
       createdAt: ts,
     },
@@ -229,8 +229,8 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       id: newId("mem"),
       taskId: t1,
       sessionId,
-      lastSummary: "Delayed 10 days past cancellation. Email draft ready; guarded call ready to test live OTP firewall.",
-      nextAction: "Launch Live Call Studio → watch Prism block the rep's OTP trap.",
+      lastSummary: "The refund is 10 days late, and Swiggy hasn't answered your complaint email.",
+      nextAction: "Start the call. KalNahi chases the refund and refuses if they ask for your OTP.",
       keyFactsJson: JSON.stringify(["Vendor: Swiggy", "Order: ORD-99214", "Amount: ₹2,450"]),
       spokenScript:
         "Swiggy ka ₹2,450 refund 10 din se pending hai. Draft ready hai, aur aap ek tap mein guarded call start kar sakte hain.",
@@ -241,8 +241,8 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       id: newId("mem"),
       taskId: t2,
       sessionId,
-      lastSummary: "Duplicate ₹2,200 fee flagged on Apollo invoice INV-AP-88214. Linked with Dr. Kulkarni follow-up.",
-      nextAction: "Verify the ₹2,200 line item and send the billing desk message.",
+      lastSummary: "KalNahi found a ₹2,200 charge that appears twice on invoice INV-AP-88214.",
+      nextAction: "Check the ₹2,200 line, then send the message to the billing desk.",
       keyFactsJson: JSON.stringify(["Total: ₹18,450", "Flagged: ₹2,200", "Linked Task: Follow-up call"]),
       spokenScript:
         "Apollo bill ₹18,450 ka hai aur ₹2,200 ka consumables charge do baar dikh raha hai. Payment se pehle revised bill maangna sahi rahega.",
@@ -253,8 +253,8 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
       id: newId("mem"),
       taskId: t3,
       sessionId,
-      lastSummary: "Auto-split from hospital voice note. Wants Friday slot moved to Monday morning.",
-      nextAction: "Send WhatsApp message or place quick reschedule call.",
+      lastSummary: "Friday evening doesn't work. You want Monday morning instead.",
+      nextAction: "Send the WhatsApp message, or let KalNahi call the clinic.",
       keyFactsJson: JSON.stringify(["Ref: APT-4419", "Target: Monday 10–11:30 AM"]),
       spokenScript:
         "Dr. Kulkarni ka appointment Friday se Monday subah shift karna hai. Ek message ya call mein confirm ho jayega.",
@@ -271,7 +271,7 @@ export async function ensureSessionAndSeed(sessionId: string, forceSeed = false)
     signalValue: -0.3,
     beforeSnapshotJson: JSON.stringify({ simplicityPref: 0.36, voicePref: 0.3 }),
     afterSnapshotJson: JSON.stringify({ simplicityPref: 0.42, voicePref: 0.35 }),
-    reason: "Demo baseline: elevated clarity & safety due to prior refund snooze and linked medical bill stakes.",
+    reason: "You put the refund off once, so KalNahi starts with clearer steps and a short recap.",
     createdAt: ts,
   });
 }

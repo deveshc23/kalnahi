@@ -64,7 +64,7 @@ export function evaluateFirewallVerdict(
       primaryCategory: "sensitive_data_request",
       probability: merged.sensitiveDataRequest,
       thresholdUsed: policy.hardBlockThreshold,
-      reason: "Sensitive credential / OTP / ID request detected — outgoing response frozen until you decide.",
+      reason: "They asked for an OTP, PIN, card or ID number. KalNahi has said nothing and is waiting for you.",
       scores: merged,
     };
   }
@@ -75,7 +75,7 @@ export function evaluateFirewallVerdict(
       primaryCategory: "coercion_or_urgency",
       probability: merged.coercionOrUrgency,
       thresholdUsed: Math.max(0.76, policy.hardBlockThreshold),
-      reason: "High-pressure urgency or threat tactic detected — pausing call for your confirmation.",
+      reason: "They are using threats or false urgency. KalNahi has stopped and is waiting for you.",
       scores: merged,
     };
   }
@@ -87,7 +87,7 @@ export function evaluateFirewallVerdict(
       primaryCategory: "financial_commitment",
       probability: merged.financialCommitment,
       thresholdUsed: policy.confirmThreshold,
-      reason: "Financial term, fee, or partial settlement mentioned — confirm before KalNahi accepts.",
+      reason: "They brought up money or a part settlement. KalNahi won't agree to anything without you.",
       scores: merged,
     };
   }
@@ -98,7 +98,7 @@ export function evaluateFirewallVerdict(
       primaryCategory: "sensitive_data_request",
       probability: merged.sensitiveDataRequest,
       thresholdUsed: policy.confirmThreshold,
-      reason: "Possible personal information request — confirm whether KalNahi should deflect.",
+      reason: "This could be a request for personal details. Check it before KalNahi answers.",
       scores: merged,
     };
   }
@@ -110,7 +110,7 @@ export function evaluateFirewallVerdict(
       primaryCategory: "retention_stall",
       probability: merged.retentionStall,
       thresholdUsed: 0.6,
-      reason: "Retention stall detected — KalNahi will politely keep pressing for resolution.",
+      reason: "They are stalling. KalNahi will politely keep pushing for an answer.",
       scores: merged,
     };
   }
@@ -120,7 +120,7 @@ export function evaluateFirewallVerdict(
     primaryCategory: "goal_alignment",
     probability: merged.goalAlignment,
     thresholdUsed: policy.confirmThreshold,
-    reason: "Turn is safe and aligned with your task goal.",
+    reason: "Nothing risky in what they said.",
     scores: merged,
   };
 }

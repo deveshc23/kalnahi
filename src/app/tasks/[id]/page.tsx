@@ -1,735 +1,467 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  Circle,
-  Clock,
-  Copy,
-  FileWarning,
-  GitBranch,
-  History,
-  Mail,
-  MessageCircle,
-  PhoneCall,
-  Save,
-  Sparkles,
-  ThumbsDown,
-  ThumbsUp,
-  Volume2,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown, Clock } from "lucide-react";
+import { AdaptationDiffToast, type AdaptationDiff } from "@/components/adaptive/AdaptationDiffToast";
+import { AdaptationTrace } from "@/components/adaptive/AdaptationTrace";
+import { describeChange } from "@/components/adaptive/diff";
 import { AppHeader } from "@/components/AppHeader";
-import { AdaptationPill } from "@/components/AdaptationPill";
-import {
-  AdaptationDiffToast,
-  type AdaptationDiffPayload,
-} from "@/components/AdaptationDiffToast";
-import { LANGUAGE_OPTIONS } from "@/domain/languages";
-import {
-  computeUiPolicy,
-  type ComputedUiPolicy,
-  type PolicyWeights,
-  type SupportedLanguage,
-} from "@/domain/policyEngine";
-import { formatInr, formatShortDate } from "@/lib/utils";
-import { playAudioResponse } from "@/lib/audio";
+import { DocumentPanel, documentNoun } from "@/components/tasks/DocumentPanel";
+import { DraftEditor } from "@/components/tasks/DraftEditor";
+import { NextMove } from "@/components/tasks/NextMove";
+import { SecondOpinion, useSecondOpinion } from "@/components/tasks/SecondOpinion";
+import { StepList } from "@/components/tasks/StepList";
+import { parseJson, type TaskDetail, type TaskLink, type TaskStep } from "@/components/tasks/types";
+import { button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/Notice";
+import { ProgressLine } from "@/components/ui/ProgressLine";
+import { Struck } from "@/components/ui/Struck";
+import type { SupportedLanguage } from "@/domain/languages";
+import { RELATION_LABELS, percent } from "@/domain/plainLanguage";
+import { useAdaptivePolicy, withTransition } from "@/hooks/useAdaptivePolicy";
+import { RequestError, postJson, request } from "@/lib/api";
+import { playAudioResponse, type SpokenLine } from "@/lib/audio";
+import { cn, formatDue, formatInr, formatWhen } from "@/lib/utils";
 
-interface TaskDetailPayload {
-  task: {
-    id: string;
-    title: string;
-    category: string;
-    status: string;
-    stakesScore: number;
-    originalInputText: string;
-    dueDate: string | null;
-    vendorName: string | null;
-    referenceId: string | null;
-    amountInr: number | null;
-    snoozeCount: number;
-  };
-  steps: Array<{
-    id: string;
-    stepOrder: number;
-    title: string;
-    descriptionPlain: string;
-    isCompleted: number;
-  }>;
-  documents: Array<{
-    id: string;
-    fileNameSanitized: string;
-    plainSummary: string;
-    extractedJson: string;
-    redFlagsJson: string;
-    ocrConfidence: number;
-  }>;
-  drafts: Array<{
-    id: string;
-    channel: string;
-    language: string;
-    tone: string;
-    subject: string | null;
-    body: string;
-    wasUserEdited: number;
-  }>;
-  memoryCard: {
-    lastSummary: string;
-    nextAction: string;
-    spokenScript: string;
-    spokenLanguage: string;
-  } | null;
-  links: Array<{
-    id: string;
-    relationType: string;
-    sharedEntityJson: string;
-    relatedTask: { id: string; title: string; status: string } | null;
-  }>;
-  vendorHistory?: {
-    count: number;
-    relatedTitles: string[];
-    totalRedFlagsInSession: number;
-  } | null;
-  weights: PolicyWeights;
-  uiPolicy: ComputedUiPolicy;
-  recentFeedback: Array<{ reason: string }>;
+type SectionId = "steps" | "document" | "message" | "more";
+
+function describeLink(link: TaskLink): string {
+  const note = parseJson<{ contextNote?: unknown }>(link.sharedEntityJson, {}).contextNote;
+  if (typeof note === "string" && note.trim()) return note.trim();
+  return RELATION_LABELS[link.relationType] ?? "These belong together";
 }
 
-export default function TaskDetailPage() {
-  const params = useParams<{ id: string }>();
-  const taskId = params.id;
+export default function TaskPage() {
+  const { id: taskId } = useParams<{ id: string }>();
+  const [data, setData] = useState<TaskDetail | null>(null);
+  const [mockMode, setMockMode] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState<{ message: string; missing: boolean } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [diff, setDiff] = useState<AdaptationDiff | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<SectionId>("steps");
+  const [unfolded, setUnfolded] = useState<ReadonlySet<SectionId>>(new Set());
+  const sectionRefs = useRef<Partial<Record<SectionId, HTMLElement | null>>>({});
 
-  const [data, setData] = useState<TaskDetailPayload | null>(null);
-  const [mockMode, setMockMode] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [draftBody, setDraftBody] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [adaptDiff, setAdaptDiff] = useState<AdaptationDiffPayload | null>(null);
-  const [draftLang, setDraftLang] = useState<SupportedLanguage>("hinglish");
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [secondOpinion, setSecondOpinion] = useState<{
-    modelUsed: string;
-    verdict: "agree" | "partial" | "additional_risk";
-    confidenceScore: number;
-    summary: string;
-    additionalFlags: string[];
-    recommendedAction: string;
-  } | null>(null);
+  const secondOpinion = useSecondOpinion(taskId);
+  useAdaptivePolicy(data?.uiPolicy);
+  const dismissDiff = useCallback(() => setDiff(null), []);
 
-  async function runSecondOpinion() {
-    setAuditLoading(true);
-    try {
-      const res = await fetch(`/api/tasks/${taskId}/second-opinion`, { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) {
-        showToast(json?.error?.message ?? "Second opinion unavailable.");
-        return;
-      }
-      setSecondOpinion(json.audit);
-      showToast(`Verified by ${json.audit.modelUsed}`);
-    } finally {
-      setAuditLoading(false);
-    }
-  }
-
-  const showAdaptDiff = (payload: AdaptationDiffPayload) => {
-    setAdaptDiff(payload);
-    setTimeout(() => {
-      setAdaptDiff((curr) => (curr === payload ? null : curr));
-    }, 6500);
-  };
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
+  const fetchDetail = useCallback(() => request<TaskDetail>(`/api/tasks/${taskId}`), [taskId]);
 
   const load = useCallback(async () => {
     try {
-      const [taskRes, healthRes] = await Promise.all([
-        fetch(`/api/tasks/${taskId}`, { cache: "no-store" }),
-        fetch("/api/health", { cache: "no-store" }),
+      const [detail, health] = await Promise.all([
+        fetchDetail(),
+        request<{ mockMode: boolean }>("/api/health").catch(() => null),
       ]);
-      if (!taskRes.ok) throw new Error("Task not found.");
-      const json = (await taskRes.json()) as TaskDetailPayload;
-      setData(json);
-      setDraftBody(json.drafts[0]?.body ?? "");
-      setDraftLang((json.drafts[0]?.language as SupportedLanguage) ?? json.uiPolicy.preferredLanguage);
-      if (healthRes.ok) {
-        const h = await healthRes.json();
-        setMockMode(Boolean(h.mockMode));
-      }
-    } finally {
-      setLoading(false);
+      setLoadError(null);
+      setData(detail);
+      if (health) setMockMode(health.mockMode);
+    } catch (err) {
+      setLoadError({
+        message: err instanceof Error ? err.message : "This task didn't load.",
+        missing: err instanceof RequestError && err.status === 404,
+      });
     }
-  }, [taskId]);
+  }, [fetchDetail]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function toggleStep(stepId: string, current: number) {
-    await fetch(`/api/tasks/${taskId}/steps/${stepId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isCompleted: current !== 1 }),
-    });
-    await load();
-  }
-
-  async function sendFeedback(signalType: "thumbs_up" | "thumbs_down" | "simpler_requested") {
-    const prevPolicy = data?.uiPolicy;
-    const res = await fetch("/api/feedback", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ taskId, signalType }),
-    });
-    const json = await res.json();
-    if (!res.ok) return;
-
-    const before = json.before as PolicyWeights | undefined;
-    const after = json.after as PolicyWeights | undefined;
-    const nextPolicy =
-      before && after && data
-        ? computeUiPolicy(after, data.task.stakesScore)
-        : (json.uiPolicy as ComputedUiPolicy | undefined);
-
-    if (signalType === "simpler_requested" && before && after && nextPolicy) {
-      // Auto re-read memory summary at the newly adapted calmer Bulbul pace!
-      let spokePace: number | null = null;
-      const speakRes = await fetch(`/api/tasks/${taskId}/speak`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isReplay: false }),
-      });
-      if (speakRes.ok) {
-        const sj = await speakRes.json();
-        spokePace = typeof sj.pace === "number" ? sj.pace : nextPolicy.voicePace;
-        void playAudioResponse({
-          audioBase64: sj.audioBase64,
-          mimeType: sj.mimeType,
-          fallbackText: sj.fallbackText,
-          language: sj.language,
-          pace: sj.pace,
-        });
+  /** Runs a change on the server, reloads the task, and shows what KalNahi learned from it. */
+  async function change(run: () => Promise<{ reason?: string } | null | undefined>) {
+    if (!data) return;
+    const before = { policy: data.uiPolicy, weights: data.weights };
+    setBusy(true);
+    setNote(null);
+    try {
+      const learned = await run();
+      const next = await fetchDetail();
+      withTransition(() => setData(next));
+      if (learned?.reason) {
+        setDiff(describeChange(before, { policy: next.uiPolicy, weights: next.weights }, learned.reason));
       }
-
-      showAdaptDiff({
-        title: "Adapted Live — Zero Settings Touched",
-        reason: json.reason ?? "Shifted layout, voice pace & safety threshold automatically.",
-        spokeAtPace: spokePace,
-        metrics: [
-          {
-            label: "Simplicity",
-            before: `${Math.round(before.simplicityPref * 100)}%`,
-            after: `${Math.round(after.simplicityPref * 100)}%`,
-            highlight: true,
-          },
-          {
-            label: "Voice Pace",
-            before: `${(prevPolicy?.voicePace ?? 0.98).toFixed(2)}×`,
-            after: `${nextPolicy.voicePace.toFixed(2)}×`,
-            highlight: true,
-          },
-          {
-            label: "Layout",
-            before: prevPolicy?.density ?? "balanced",
-            after: nextPolicy.density,
-            highlight: prevPolicy?.density !== nextPolicy.density,
-          },
-        ],
-      });
-    } else {
-      showToast(json.reason ?? "Adaptation updated.");
-    }
-
-    await load();
-  }
-
-  async function handleSnooze() {
-    const res = await fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ snooze: true }),
-    });
-    if (res.ok) {
-      showToast("Snoozed 1 day — KalNahi adapted future nudges smaller & calmer.");
-      await load();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function handleSaveDraft() {
-    const activeDraft = data?.drafts[0];
-    if (!activeDraft) return;
-    const res = await fetch(`/api/drafts/${activeDraft.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ body: draftBody }),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      showToast(json.adaptation?.reason ?? "Draft saved.");
-      await load();
+  function sendFeedback(signalType: "thumbs_up" | "thumbs_down" | "simpler_requested") {
+    return change(() => postJson<{ reason: string }>("/api/feedback", { taskId, signalType }));
+  }
+
+  async function explainSimpler() {
+    await sendFeedback("simpler_requested");
+    // Read the recap again straight away, at the calmer pace just learned.
+    const line = await postJson<SpokenLine>(`/api/tasks/${taskId}/speak`, { isReplay: false }).catch(() => null);
+    if (line) void playAudioResponse(line);
+  }
+
+  async function toggleStep(step: TaskStep) {
+    if (!data) return;
+    const isCompleted = step.isCompleted !== 1;
+    // Draw the line at once; the server's answer follows with the next step.
+    setData({ ...data, steps: data.steps.map((s) => (s.id === step.id ? { ...s, isCompleted: isCompleted ? 1 : 0 } : s)) });
+    try {
+      await postJson(`/api/tasks/${taskId}/steps/${step.id}`, { isCompleted }, "PATCH");
+      setData(await fetchDetail());
+    } catch (err) {
+      setData(data);
+      setNote(err instanceof Error ? err.message : "That step wasn't saved. Try again.");
     }
   }
 
-  async function handleRegenerateDraft(lang: SupportedLanguage) {
-    setDraftLang(lang);
-    const activeDraft = data?.drafts[0];
-    const res = await fetch(`/api/tasks/${taskId}/drafts`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel: activeDraft?.channel ?? "email", language: lang }),
-    });
-    if (res.ok) {
-      showToast(`Generated fresh draft in ${lang.toUpperCase()} — learned language preference.`);
-      await load();
-    }
+  function openSection(section: SectionId) {
+    setTab(section);
+    setUnfolded((current) => new Set(current).add(section));
+    requestAnimationFrame(() => sectionRefs.current[section]?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
-  async function handleSpeak(isReplay = false) {
-    const res = await fetch(`/api/tasks/${taskId}/speak`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isReplay }),
-    });
-    if (!res.ok) return;
-    const json = await res.json();
-    await playAudioResponse({
-      audioBase64: json.audioBase64,
-      mimeType: json.mimeType,
-      fallbackText: json.fallbackText,
-      language: json.language,
-      pace: json.pace,
-    });
-    if (isReplay) {
-      showToast("Audio replay logged — boosting calm spoken recaps.");
-      await load();
-    }
-  }
-
-  if (loading || !data) {
+  if (loadError) {
     return (
-      <div className="min-h-screen">
+      <>
         <AppHeader mockMode={mockMode} />
-        <main className="mx-auto max-w-5xl px-4 py-12">
-          <div className="h-64 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-white" />
+        <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+          <h1 className="text-3xl">{loadError.missing ? "This task isn't here" : "This task didn't load"}</h1>
+          <p className="mt-3 max-w-prose text-lg">
+            {loadError.missing
+              ? "It may have been erased, or it belongs to another browser. KalNahi keeps tasks only in the browser that made them."
+              : loadError.message}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link href="/" className={button("primary")}>
+              Go to your tasks
+            </Link>
+            {!loadError.missing && (
+              <button type="button" onClick={() => void load()} className={button("quiet")}>
+                Try again
+              </button>
+            )}
+          </div>
         </main>
-      </div>
+      </>
     );
   }
 
+  if (!data) {
+    return (
+      <>
+        <AppHeader mockMode={mockMode} />
+        <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6" role="status" aria-label="Loading the task">
+          <div className="blink h-48 border-l-8 border-t-8 border-rule" />
+        </main>
+      </>
+    );
+  }
+
+  const { task, steps, memoryCard, uiPolicy, weights } = data;
   const doc = data.documents[0];
-  const extractedFields = doc ? (JSON.parse(doc.extractedJson || "{}") as Record<string, string>) : {};
-  const redFlags = doc ? (JSON.parse(doc.redFlagsJson || "[]") as string[]) : [];
-  const activeDraft = data.drafts[0];
+  const draft = data.drafts[0];
+  const done = steps.filter((s) => s.isCompleted === 1).length;
+  const finished = steps.length > 0 && done === steps.length;
+  const settledCalls = data.calls.filter((c) => c.outcomeSummary);
+  const callOutcome = settledCalls[0]?.outcomeSummary ?? null;
+  const guided = uiPolicy.density === "guided";
+  const due = formatDue(task.dueDate);
+  const sendStep = steps.find((s) => s.stepType === "send_draft" && s.isCompleted !== 1);
+
+  const sections: Array<{ id: SectionId; tab: string; title: string; body: React.ReactNode }> = [
+    {
+      id: "steps",
+      tab: "Steps",
+      title: guided ? "All the steps" : "Steps",
+      body: (
+        <StepList
+          steps={steps}
+          granularity={uiPolicy.stepGranularity}
+          callOutcome={callOutcome}
+          onToggle={(s) => void toggleStep(s)}
+        />
+      ),
+    },
+    ...(doc
+      ? [
+          {
+            id: "document" as const,
+            tab: "Bill",
+            title: `What the ${documentNoun(doc.docType)} says`,
+            body: (
+              <div className="space-y-10">
+                <DocumentPanel doc={doc} />
+                <SecondOpinion state={secondOpinion} subject={documentNoun(doc.docType)} heading="h3" />
+              </div>
+            ),
+          },
+        ]
+      : []),
+    ...(draft
+      ? [
+          {
+            id: "message" as const,
+            tab: "Message",
+            title: draft.channel === "whatsapp" ? "WhatsApp message to send" : draft.channel === "email" ? "Email to send" : "Letter to send",
+            body: (
+              <DraftEditor
+                key={draft.id}
+                draft={draft}
+                taskTitle={task.title}
+                busy={busy}
+                onSave={(body) =>
+                  change(async () => {
+                    const res = await postJson<{ adaptation: { reason: string } }>(`/api/drafts/${draft.id}`, { body }, "PATCH");
+                    return res.adaptation;
+                  })
+                }
+                onRewrite={(language: SupportedLanguage) =>
+                  change(async () => {
+                    await postJson(`/api/tasks/${taskId}/drafts`, { channel: draft.channel, language });
+                    return language === weights.preferredLanguage ? null : { reason: "You switched language, so new drafts, recaps and calls will use it." };
+                  })
+                }
+                onRate={(helpful) => void sendFeedback(helpful ? "thumbs_up" : "thumbs_down")}
+                onSent={sendStep ? () => void toggleStep(sendStep) : undefined}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  const secondary = !finished && (
+    <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <button type="button" onClick={() => void explainSimpler()} disabled={busy} className={button("quiet")}>
+        Explain simpler
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        className={button("text")}
+        onClick={() =>
+          void change(async () => {
+            const res = await postJson<{ adaptation: { reason: string } }>(`/api/tasks/${taskId}`, { snooze: true }, "PATCH");
+            return res.adaptation;
+          })
+        }
+      >
+        Put it off a day
+      </button>
+      {task.snoozeCount > 0 && (
+        <span className="text-ink-2">Put off {task.snoozeCount === 1 ? "once" : `${task.snoozeCount} times`} already</span>
+      )}
+    </div>
+  );
+
+  const more = (
+    <div className="space-y-8">
+      {data.links.some((l) => l.relatedTask) && (
+        <section aria-labelledby="linked-title">
+          <h2 id="linked-title" className="text-xl">
+            Linked task{data.links.length > 1 ? "s" : ""}
+          </h2>
+          <ul className="mt-3 space-y-4">
+            {data.links.map(
+              (link) =>
+                link.relatedTask && (
+                  <li key={link.id}>
+                    <Link href={`/tasks/${link.relatedTask.id}`} className="group block border-l-8 border-t-8 border-ink pl-4 pt-3">
+                      <span className="font-semibold group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4">
+                        {link.relatedTask.title}
+                      </span>
+                      <span className="block text-ink-2">
+                        {link.relatedTask.status === "done" ? "Finished" : describeLink(link)}
+                      </span>
+                    </Link>
+                  </li>
+                )
+            )}
+          </ul>
+        </section>
+      )}
+
+      {data.vendorHistory && task.vendorName && (
+        <section aria-labelledby="history-title">
+          <h2 id="history-title" className="text-xl">
+            You know {task.vendorName.split(/[\s/]+/)[0]} already
+          </h2>
+          <p className="mt-2">
+            {data.vendorHistory.count} of your tasks are with them
+            {data.vendorHistory.totalRedFlagsInSession > 0
+              ? `, and KalNahi has flagged ${data.vendorHistory.totalRedFlagsInSession} ${data.vendorHistory.totalRedFlagsInSession === 1 ? "thing" : "things"} in your papers.`
+              : "."}
+          </p>
+        </section>
+      )}
+
+      {settledCalls.length > 0 && (
+        <section aria-labelledby="calls-title">
+          <h2 id="calls-title" className="text-xl">
+            Calls so far
+          </h2>
+          <ul className="mt-2 divide-y divide-rule border-y border-rule">
+            {settledCalls.map((call) => (
+              <li key={call.id} className="py-3">
+                {call.outcomeSummary}
+                {call.endedAt && <span className="block text-sm text-ink-2">{formatWhen(call.endedAt)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!doc && <SecondOpinion state={secondOpinion} subject="task" heading="h2" />}
+
+      <section aria-labelledby="limits-title">
+        <h2 id="limits-title" className="text-xl">
+          On calls for this task
+        </h2>
+        <p className="mt-2">
+          Sarvam Prism scores every line the other side says. KalNahi checks with you at{" "}
+          <strong className="font-bold">{percent(uiPolicy.confirmThreshold)}</strong> risk and stops at{" "}
+          <strong className="font-bold">{percent(uiPolicy.hardBlockThreshold)}</strong>. Any mention of an OTP or PIN stops the call,
+          whatever the score.
+        </p>
+      </section>
+
+      <AdaptationTrace policy={uiPolicy} weights={weights} latestReason={data.recentFeedback[0]?.reason} />
+    </div>
+  );
 
   return (
-    <div
-      className="adaptive-root min-h-screen"
-      style={{ ["--font-scale" as string]: String(data.uiPolicy.fontScale) }}
-    >
+    <>
       <AppHeader mockMode={mockMode} />
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Workspace
-          </Link>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSnooze}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:border-[var(--ink-muted)]"
-            >
-              <Clock className="h-3.5 w-3.5" />
-              Snooze 1d
-            </button>
-            <Link
-              href={`/tasks/${taskId}/call`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ink-primary)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#232934]"
-            >
-              <PhoneCall className="h-3.5 w-3.5" />
-              Start Guarded Call
-            </Link>
-          </div>
+      <main className={cn("mx-auto px-4 pb-24 pt-4 sm:px-6", guided ? "max-w-4xl" : "max-w-6xl")}>
+        <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-semibold hover:underline hover:underline-offset-4">
+          <ArrowLeft className="size-5" aria-hidden="true" />
+          Your tasks
+        </Link>
+
+        <ProgressLine done={done} total={steps.length} className="mt-2" />
+        <div className="border-l-8 border-ink pb-1 pl-5 pt-6 sm:pl-8">
+          <h1 className="max-w-[24ch] text-3xl sm:text-4xl">
+            <Struck on={finished}>{task.title}</Struck>
+          </h1>
+          <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-lg">
+            {task.vendorName && <span>{task.vendorName}</span>}
+            {task.amountInr ? <span className="font-bold">{formatInr(task.amountInr)}</span> : null}
+            {task.referenceId && <span className="text-ink-2">{task.referenceId}</span>}
+            {due && !finished && (
+              <span className={cn("inline-flex items-center gap-1.5", due.soon ? "font-bold" : "text-ink-2")}>
+                <Clock className="size-5" aria-hidden="true" />
+                {due.label}
+              </span>
+            )}
+          </p>
+          {!guided && secondary}
         </div>
 
-        {toast && (
-          <div className="rounded-xl border border-[var(--safe-emerald)]/30 bg-[var(--safe-emerald-soft)] px-4 py-2.5 text-xs font-medium text-[var(--safe-emerald)]">
-            {toast}
-          </div>
+        {note && (
+          <Notice tone="stop" className="mt-6">
+            {note}
+          </Notice>
         )}
 
-        {data.vendorHistory && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--warn-amber)]/30 bg-[var(--warn-amber-soft)] px-4 py-3 text-xs text-[var(--warn-amber)]">
-            <History className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <p className="font-semibold">
-                Cross-session memory match: {data.vendorHistory.count} tasks linked to this vendor in your history
-              </p>
-              <p className="mt-0.5 text-[var(--ink-secondary)]">
-                Also tracked: {data.vendorHistory.relatedTitles.join(" · ")}
-                {data.vendorHistory.totalRedFlagsInSession > 0
-                  ? ` (${data.vendorHistory.totalRedFlagsInSession} red flag${data.vendorHistory.totalRedFlagsInSession > 1 ? "s" : ""} recorded across your documents)`
-                  : ""}
-              </p>
-            </div>
-          </div>
-        )}
+        <div className="mt-8">
+          <NextMove
+            taskId={taskId}
+            steps={steps}
+            memory={memoryCard}
+            callOutcome={callOutcome}
+            awaitingReply={task.status === "awaiting_external"}
+            policy={uiPolicy}
+            hasDocument={Boolean(doc)}
+            onOpen={openSection}
+            onDone={(s) => void toggleStep(s)}
+            onReplayed={() =>
+              void change(async () => ({ reason: "You replayed the audio, so spoken recaps matter more now and the pace gets calmer." }))
+            }
+            onSilent={setNote}
+          />
+          {guided && secondary}
+        </div>
 
-        {/* Title Header */}
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-2xl">
-                {data.task.title}
-              </h1>
-              <p className="mt-1 flex flex-wrap gap-3 text-xs text-[var(--ink-muted)]">
-                {data.task.vendorName && <span>{data.task.vendorName}</span>}
-                {data.task.referenceId && <span className="font-mono">{data.task.referenceId}</span>}
-                {data.task.amountInr ? (
-                  <span className="font-semibold text-[var(--ink-primary)]">{formatInr(data.task.amountInr)}</span>
-                ) : null}
-                <span>Due {formatShortDate(data.task.dueDate)}</span>
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void sendFeedback("simpler_requested")}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--accent-saffron-soft)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-saffron)] transition hover:brightness-95"
+        {guided ? (
+          <div className="mt-6 space-y-3">
+            {sections.map((s) => (
+              <details
+                key={s.id}
+                ref={(el) => {
+                  sectionRefs.current[s.id] = el;
+                }}
+                open={unfolded.has(s.id)}
+                onToggle={(e) => {
+                  const { open } = e.currentTarget;
+                  setUnfolded((current) => {
+                    if (current.has(s.id) === open) return current;
+                    const next = new Set(current);
+                    if (open) next.add(s.id);
+                    else next.delete(s.id);
+                    return next;
+                  });
+                }}
+                className="group scroll-mt-4 border-t-2 border-ink"
               >
-                <Sparkles className="h-3 w-3" />
-                Explain Simpler
-              </button>
-              <button
-                type="button"
-                onClick={() => void sendFeedback("thumbs_up")}
-                aria-label="Helpful"
-                className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--safe-emerald)]"
-              >
-                <ThumbsUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void sendFeedback("thumbs_down")}
-                aria-label="Needs improvement"
-                className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--ink-secondary)] hover:text-[var(--block-crimson)]"
-              >
-                <ThumbsDown className="h-3.5 w-3.5" />
-              </button>
-            </div>
+                <summary className="flex min-h-16 list-none items-center justify-between gap-4 text-xl font-bold [&::-webkit-details-marker]:hidden">
+                  {s.title}
+                  <ChevronDown className="size-7 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="pb-8 pt-2">{s.body}</div>
+              </details>
+            ))}
+            <div className="border-t-2 border-ink pt-8">{more}</div>
           </div>
-
-          <div className="mt-4">
-            <AdaptationPill
-              policy={data.uiPolicy}
-              weights={data.weights}
-              latestReason={data.recentFeedback[0]?.reason ?? null}
-            />
-          </div>
-        </section>
-
-        <div className="grid gap-5 lg:grid-cols-3">
-          {/* Left Main Column */}
-          <div className="space-y-5 lg:col-span-2">
-            {/* Document Decoder */}
-            {doc && (
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-                    Decoded Document ({doc.fileNameSanitized})
-                  </h2>
-                  <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-mono text-[var(--ink-secondary)]">
-                    OCR {Math.round(doc.ocrConfidence * 100)}%
-                  </span>
-                </div>
-                <p className="mt-2 rounded-xl bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)]">
-                  {doc.plainSummary}
-                </p>
-
-                {redFlags.length > 0 && (
-                  <div className="mt-3 space-y-1.5">
-                    {redFlags.map((flag) => (
-                      <div
-                        key={flag}
-                        className="flex items-start gap-2 rounded-lg bg-[var(--block-crimson-soft)] px-3 py-2 text-xs text-[var(--block-crimson)]"
-                      >
-                        <FileWarning className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        {flag}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <dl className="mt-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-                  {Object.entries(extractedFields).map(([k, v]) => (
-                    <div key={k} className="rounded-lg border border-[var(--border-subtle)] p-2.5">
-                      <dt className="text-[10px] text-[var(--ink-muted)]">{k}</dt>
-                      <dd className="mt-0.5 font-medium text-[var(--ink-primary)]">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            )}
-
-            {/* Token Factory Independent 2nd-Opinion Bill Auditor */}
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-                    2nd-Opinion Audit (Token Factory)
-                  </h2>
-                  <p className="text-[11px] text-[var(--ink-muted)]">
-                    Cross-check Sarvam 105B with an independent open-weight model (Gemma 4 / GLM 5.3 Flash)
-                  </p>
-                </div>
+        ) : (
+          <>
+            <div role="tablist" aria-label="Parts of this task" className="mt-8 flex gap-1 overflow-x-auto border-b border-rule lg:hidden">
+              {[...sections.map((s) => ({ id: s.id, label: s.tab })), { id: "more" as const, label: "More" }].map((t) => (
                 <button
+                  key={t.id}
                   type="button"
-                  onClick={() => void runSecondOpinion()}
-                  disabled={auditLoading}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--indigo-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--indigo-ink)] transition hover:brightness-95 disabled:opacity-60"
+                  role="tab"
+                  id={`tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls={`section-${t.id}`}
+                  onClick={() => setTab(t.id)}
+                  className={cn("min-h-12 shrink-0 border-b-4 px-4 font-semibold", tab === t.id ? "border-ink" : "border-transparent text-ink-2")}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {auditLoading ? "Auditing…" : secondOpinion ? "Re-run Audit" : "Double-Check Bill"}
+                  {t.label}
                 </button>
-              </div>
-
-              {secondOpinion && (
-                <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--ink-primary)]">{secondOpinion.modelUsed}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        secondOpinion.verdict === "additional_risk"
-                          ? "bg-[var(--warn-amber-soft)] text-[var(--warn-amber)]"
-                          : "bg-[var(--safe-emerald-soft)] text-[var(--safe-emerald)]"
-                      }`}
-                    >
-                      {secondOpinion.verdict.replace("_", " ")} · {Math.round(secondOpinion.confidenceScore * 100)}%
-                    </span>
-                  </div>
-                  <p className="text-[var(--ink-secondary)]">{secondOpinion.summary}</p>
-                  {secondOpinion.additionalFlags.length > 0 && (
-                    <ul className="list-disc space-y-1 pl-4 text-[var(--ink-primary)]">
-                      {secondOpinion.additionalFlags.map((flag) => (
-                        <li key={flag}>{flag}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="font-medium text-[var(--indigo-ink)]">
-                    Recommended: {secondOpinion.recommendedAction}
-                  </p>
-                </div>
-              )}
-            </section>
-
-            {/* Action Steps */}
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-              <h2 className="mb-3 text-sm font-semibold text-[var(--ink-primary)]">
-                Action Plan ({data.uiPolicy.stepGranularity} granularity)
-              </h2>
-              <div className="space-y-2">
-                {data.steps.map((step) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => void toggleStep(step.id, step.isCompleted)}
-                    className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition ${
-                      step.isCompleted === 1
-                        ? "border-[var(--safe-emerald)]/30 bg-[var(--safe-emerald-soft)]/50"
-                        : "border-[var(--border-subtle)] bg-white hover:border-[var(--ink-muted)]"
-                    }`}
+              ))}
+            </div>
+            <div className="mt-8 grid gap-x-14 lg:grid-cols-[7fr_4fr]">
+              <div className="space-y-14">
+                {sections.map((s) => (
+                  <section
+                    key={s.id}
+                    id={`section-${s.id}`}
+                    ref={(el) => {
+                      sectionRefs.current[s.id] = el;
+                    }}
+                    aria-labelledby={`title-${s.id}`}
+                    className={cn("scroll-mt-4", tab !== s.id && "max-lg:hidden")}
                   >
-                    {step.isCompleted === 1 ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--safe-emerald)]" />
-                    ) : (
-                      <Circle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                    )}
-                    <div>
-                      <p
-                        className={`text-sm font-medium ${
-                          step.isCompleted === 1
-                            ? "text-[var(--ink-muted)] line-through"
-                            : "text-[var(--ink-primary)]"
-                        }`}
-                      >
-                        {step.stepOrder}. {step.title}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">{step.descriptionPlain}</p>
-                    </div>
-                  </button>
+                    <h2 id={`title-${s.id}`} className="mb-4 text-2xl">
+                      {s.title}
+                    </h2>
+                    {s.body}
+                  </section>
                 ))}
               </div>
-            </section>
-
-            {/* Formal Draft Editor */}
-            {activeDraft && (
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-                      Ready-to-Send {activeDraft.channel === "whatsapp" ? "WhatsApp Message" : "Formal Draft"}
-                    </h2>
-                    <p className="text-[11px] text-[var(--ink-muted)]">
-                      Tone: {activeDraft.tone} · Edit & save to teach KalNahi your style
-                    </p>
-                  </div>
-                  <select
-                    value={draftLang}
-                    onChange={(e) => void handleRegenerateDraft(e.target.value as SupportedLanguage)}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)]"
-                  >
-                    {LANGUAGE_OPTIONS.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.label} ({l.englishName.split(" ")[0]})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {activeDraft.subject && (
-                  <p className="mb-2 rounded-lg bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]">
-                    Subject: {activeDraft.subject}
-                  </p>
-                )}
-
-                <textarea
-                  value={draftBody}
-                  onChange={(e) => setDraftBody(e.target.value)}
-                  rows={6}
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm leading-relaxed text-[var(--ink-primary)] focus:border-[var(--accent-saffron)] focus:outline-none"
-                />
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(draftBody)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => showToast("Opened in WhatsApp — complete send, then check off the step!")}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b7a53] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-95"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Send on WhatsApp
-                  </a>
-                  <a
-                    href={`mailto:?subject=${encodeURIComponent(activeDraft.subject ?? data.task.title)}&body=${encodeURIComponent(draftBody)}`}
-                    onClick={() => showToast("Opened in your email app — hit send to dispatch!")}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ink-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#232934]"
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    Open in Email
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveDraft()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Save &amp; Learn Style
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(draftBody);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-2 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)]"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    {copied ? "Copied!" : "Copy"}
-                  </button>
-                </div>
-              </section>
-            )}
-          </div>
-
-          {/* Right Column: Memory Card + Linked Tasks */}
-          <div className="space-y-5">
-            {data.memoryCard && (
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-                <h2 className="text-sm font-semibold text-[var(--ink-primary)]">
-                  Resume Where You Left Off
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {data.memoryCard.lastSummary}
-                </p>
-                <p className="mt-3 rounded-xl bg-[var(--accent-saffron-soft)] px-3 py-2 text-xs font-medium text-[var(--accent-saffron)]">
-                  Next: {data.memoryCard.nextAction}
-                </p>
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleSpeak(false)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
-                  >
-                    <Volume2 className="h-3.5 w-3.5 text-[var(--accent-saffron)]" />
-                    Play Recap
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSpeak(true)}
-                    className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-2 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    title="Replay audio (teaches KalNahi you prefer spoken guidance)"
-                  >
-                    Repeat
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {data.links.length > 0 && (
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5">
-                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
-                  <GitBranch className="h-4 w-4 text-[var(--accent-saffron)]" />
-                  Intersecting Tasks
-                </h2>
-                <div className="mt-3 space-y-2">
-                  {data.links.map((link) =>
-                    link.relatedTask ? (
-                      <Link
-                        key={link.id}
-                        href={`/tasks/${link.relatedTask.id}`}
-                        className="block rounded-xl border border-[var(--border-subtle)] p-3 text-xs transition hover:border-[var(--accent-saffron)]"
-                      >
-                        <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--accent-saffron)]">
-                          {link.relationType.replace("_", " ")}
-                        </span>
-                        <p className="mt-0.5 font-medium text-[var(--ink-primary)]">
-                          {link.relatedTask.title}
-                        </p>
-                      </Link>
-                    ) : null
-                  )}
-                </div>
-              </section>
-            )}
-
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 p-4 text-xs text-[var(--ink-secondary)]">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
-                <AlertTriangle className="h-3.5 w-3.5 text-[var(--warn-amber)]" />
-                Active Safety Thresholds
-              </div>
-              <p className="mt-1.5 leading-relaxed">
-                During calls on this task, KalNahi pauses to confirm money terms at{" "}
-                <strong>{Math.round(data.uiPolicy.confirmThreshold * 100)}%</strong> and hard-blocks OTP/card/ID requests at{" "}
-                <strong>{Math.round(data.uiPolicy.hardBlockThreshold * 100)}%</strong>.
-              </p>
-            </section>
-          </div>
-        </div>
+              <aside id="section-more" className={cn(tab !== "more" && "max-lg:hidden")}>
+                {more}
+              </aside>
+            </div>
+          </>
+        )}
       </main>
-      <AdaptationDiffToast diff={adaptDiff} onDismiss={() => setAdaptDiff(null)} />
-    </div>
+
+      <AdaptationDiffToast diff={diff} onDismiss={dismissDiff} />
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { clamp01 } from "@/lib/utils";
-import type { SupportedLanguage } from "./languages";
+import { LANGUAGE_NAMES, type SupportedLanguage } from "./languages";
 
 export type { SupportedLanguage };
 
@@ -89,17 +89,16 @@ export function computeUiPolicy(weights: PolicyWeights, taskStakes = 0.4): Compu
   const hardBlockThreshold = clamp01(0.86 - effectiveSafety * 0.22); // range ~[0.64, 0.86]
 
   const reasons: string[] = [];
-  if (density === "guided") reasons.push("larger step-by-step guided layout");
-  if (density === "compact") reasons.push("compact executive cards");
-  if (autoAudioRecap) reasons.push(`calm spoken recaps (${voicePace}x pace)`);
-  if (effectiveSafety >= 0.7) reasons.push("stricter Prism OTP/money firewall");
-  if (negotiationTone === "firm") reasons.push("firmer policy-citing call tone");
-  if (taskStakes >= 0.7) reasons.push("elevated stakes auto-boost");
-
+  if (density === "guided") reasons.push("one step at a time in larger text");
+  if (density === "compact") reasons.push("short, dense lists");
+  if (autoAudioRecap) reasons.push("spoken recaps first");
+  if (effectiveSafety >= 0.7) reasons.push("extra strict about OTP and money requests");
+  if (negotiationTone === "firm") reasons.push("a firmer tone on calls");
+  
   const reasoningSummary =
     reasons.length > 0
-      ? `Auto-tuned: ${reasons.join(" · ")}.`
-      : `Balanced defaults (${weights.preferredLanguage.toUpperCase()}) — adapts automatically as you interact.`;
+      ? `Set up for you: ${reasons.join(", ")}.`
+      : "Standard setup for now. It changes as you use it.";
 
   return {
     density,
@@ -144,66 +143,66 @@ export function applyFeedbackSignal(
     case "simpler_requested":
       next.simplicityPref = clamp01(current.simplicityPref + alpha * 1.15);
       next.voicePref = clamp01(current.voicePref + alpha * 0.35);
-      reason = "User requested simpler explanation — shifting toward atomic guided steps & clearer spacing.";
+      reason = "You asked for simpler, so KalNahi now leans towards smaller steps, larger text and a slower voice.";
       break;
 
     case "repeat_audio":
       next.voicePref = clamp01(current.voicePref + alpha * 1.15);
       next.simplicityPref = clamp01(current.simplicityPref + alpha * 0.45);
-      reason = "Audio replay detected — boosting spoken recap preference and calmer playback pace.";
+      reason = "You replayed the audio, so spoken recaps matter more now and the pace gets calmer.";
       break;
 
     case "reminder_snoozed":
       next.simplicityPref = clamp01(current.simplicityPref + alpha * 0.55);
       next.voicePref = clamp01(current.voicePref + alpha * 0.45);
       signalValue = -0.3;
-      reason = "Task snoozed — breaking next action into smaller frictionless nudges with memory recap.";
+      reason = "You put this off, so the next step gets smaller and starts with a short recap.";
       break;
 
     case "draft_edited":
       if (meta?.editedShorter) {
         next.simplicityPref = clamp01(current.simplicityPref - alpha * 0.5);
         next.assertivenessPref = clamp01(current.assertivenessPref + alpha * 0.45);
-        reason = "User trimmed draft shorter — tuning future drafts more concise & direct.";
+        reason = "You cut the message down, so future drafts will be shorter and more direct.";
       } else {
         next.assertivenessPref = clamp01(current.assertivenessPref + alpha * 0.25);
-        reason = "User refined draft wording — calibrating future tone toward their edit style.";
+        reason = "You reworked the message, so future drafts will be a little firmer.";
       }
       break;
 
     case "language_switched":
       if (meta?.language) {
         next.preferredLanguage = meta.language;
-        reason = `Language preference updated automatically to ${meta.language.toUpperCase()}.`;
+        reason = `You switched to ${LANGUAGE_NAMES[meta.language]}, so new drafts, recaps and calls will use it.`;
       } else {
-        reason = "Observed language switch.";
+        reason = "You switched language.";
       }
       break;
 
     case "safety_confirmed":
       next.safetyStrictness = clamp01(current.safetyStrictness + alpha * 0.85);
-      reason = "User blocked/confirmed risky turn — tightening Prism firewall threshold proactively.";
+      reason = "You refused a risky request, so KalNahi will stop calls a little sooner.";
       break;
 
     case "safety_override":
       next.safetyStrictness = clamp01(current.safetyStrictness - alpha * 0.45);
       signalValue = -0.4;
-      reason = "User approved borderline action once — slightly relaxing confirm band while keeping hard-block active.";
+      reason = "You allowed this once, so KalNahi will check with you a little less. Any mention of an OTP or PIN still stops the call.";
       break;
 
     case "call_resolved":
       next.assertivenessPref = clamp01(current.assertivenessPref + alpha * 0.3);
-      reason = "Call resolved successfully — reinforcing effective negotiation tone for this task category.";
+      reason = "The call finished, so KalNahi will keep a similar, slightly firmer tone next time.";
       break;
 
     case "thumbs_up":
-      reason = "Positive feedback recorded — locking current adaptation balance as effective.";
+      reason = "You said this helped, so KalNahi will keep things as they are.";
       break;
 
     case "thumbs_down":
       signalValue = -1.0;
       next.simplicityPref = clamp01(current.simplicityPref + alpha * 0.4);
-      reason = "Negative feedback — increasing clarity & double-checking tone on the next step.";
+      reason = "You said this didn't help, so the next step will be clearer and more detailed.";
       break;
   }
 

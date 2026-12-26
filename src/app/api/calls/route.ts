@@ -3,10 +3,12 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { callSessions, callTurns, tasks } from "@/db/schema";
+import { buildGreeting } from "@/domain/callScripts";
 import { LanguageCodeSchema } from "@/domain/languages";
 import { getPolicyWeights } from "@/db/repositories";
 import { computeUiPolicy, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
+import { fixedLineForBoth } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
@@ -15,6 +17,8 @@ const Schema = z.object({
   taskId: z.string().min(1),
   mode: z.enum(["ai_rep_sim", "human_mic"]).default("ai_rep_sim"),
   language: LanguageCodeSchema.optional(),
+  /** What the other side speaks, when it differs from the person's language. */
+  repLanguage: LanguageCodeSchema.optional(),
 });
 
 export async function POST(req: Request) {
@@ -50,21 +54,21 @@ export async function POST(req: Request) {
       endedAt: null,
     });
 
-    const ref = task.referenceId ?? "my open request";
-    const amt = task.amountInr ? `₹${task.amountInr.toLocaleString("en-IN")}` : "";
-    const greeting =
-      language === "hi"
-        ? `नमस्ते, मैं ${task.vendorName ?? "सपोर्ट टीम"} से संदर्भ ${ref} ${amt ? `(${amt})` : ""} के बारे में बात कर रहा हूँ। कृपया ताज़ा स्थिति बताएं।`
-        : language === "en"
-          ? `Hello, I'm calling regarding reference ${ref} ${amt ? `for ${amt}` : ""} with ${task.vendorName ?? "your team"}. Could you please check the current status?`
-          : `Namaste, main ${task.vendorName ?? "support team"} se ref ${ref} ${amt ? `(${amt})` : ""} ke regarding call kar raha hoon. Please status check kar sakte hain?`;
+    const sarvam = getSarvamAdapters();
+    const repLanguage = body.repLanguage ?? language;
+    const greeting = await fixedLineForBoth(
+      sarvam.translate,
+      { language, repLanguage },
+      (spoken) => buildGreeting({ language: spoken, referenceId: task.referenceId, amountInr: task.amountInr }),
+      [task.referenceId]
+    );
 
     const openingTurn = {
       id: newId("trn"),
       callSessionId: callId,
       turnIndex: 0,
       speaker: "agent",
-      originalText: greeting,
+      originalText: greeting.shown,
       language,
       audioDurationMs: null,
       firewallStatus: "SAFE",
@@ -81,9 +85,9 @@ export async function POST(req: Request) {
     await db.insert(callTurns).values(openingTurn);
     await db.update(tasks).set({ status: "in_progress", updatedAt: ts }).where(eq(tasks.id, task.id));
 
-    const synth = await getSarvamAdapters().speech.synthesize({
-      text: greeting,
-      language,
+    const synth = await sarvam.speech.synthesize({
+      text: greeting.spoken,
+      language: repLanguage,
       pace: policy.voicePace,
     });
 
@@ -93,8 +97,8 @@ export async function POST(req: Request) {
         status: "active",
         language,
         mode: body.mode,
-        openingTurn,
-        audio: { ...synth, fallbackText: greeting },
+        openingTurn: { ...openingTurn, translatedText: greeting.translatedText, repLanguage },
+        audio: { ...synth, fallbackText: greeting.spoken },
         uiPolicy: policy,
       },
       { status: 201 }

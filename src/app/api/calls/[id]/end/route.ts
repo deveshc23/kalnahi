@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb, ensureSchema } from "@/db";
-import { callSessions, callTurns, memoryCards, tasks } from "@/db/schema";
+import { callSessions, callTurns, memoryCards, taskSteps, tasks } from "@/db/schema";
 import { recordFeedbackAndAdapt } from "@/db/repositories";
 import { getSarvamAdapters } from "@/services/sarvam";
 import { AppError, errorResponse } from "@/lib/errors";
@@ -45,7 +45,22 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
       .where(eq(callSessions.id, callId));
 
     if (task) {
-      await db.update(tasks).set({ status: "awaiting_external", updatedAt: ts }).where(eq(tasks.id, task.id));
+      // The call step is done once the other side has actually spoken.
+      const openSteps = await db
+        .select({ id: taskSteps.id, stepType: taskSteps.stepType })
+        .from(taskSteps)
+        .where(and(eq(taskSteps.taskId, task.id), eq(taskSteps.isCompleted, 0)))
+        .orderBy(asc(taskSteps.stepOrder));
+      const callStep = turns.some((t) => t.speaker === "rep") ? openSteps.find((s) => s.stepType === "make_call") : undefined;
+      if (callStep) {
+        await db.update(taskSteps).set({ isCompleted: 1, completedAt: ts }).where(eq(taskSteps.id, callStep.id));
+      }
+      const nothingLeft = callStep !== undefined && openSteps.length === 1;
+
+      await db
+        .update(tasks)
+        .set({ status: nothingLeft ? "done" : "awaiting_external", updatedAt: ts })
+        .where(eq(tasks.id, task.id));
       await db
         .update(memoryCards)
         .set({

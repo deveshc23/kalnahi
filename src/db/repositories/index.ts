@@ -194,9 +194,9 @@ export async function getWorkspaceData(sessionId: string) {
       vendorPatterns[t.id] = {
         count: bucket.count,
         totalAmount: bucket.totalAmount,
-        label: `Memory match: ${bucket.count} tasks involving ${bucket.displayName.split(/[\s/]+/)[0]}${
-          bucket.totalAmount > 0 ? ` (₹${Math.round(bucket.totalAmount).toLocaleString("en-IN")} total)` : ""
-        }`,
+        label: `You have ${bucket.count} tasks with ${bucket.displayName.split(/[\s/]+/)[0]}${
+          bucket.totalAmount > 0 ? `, ₹${Math.round(bucket.totalAmount).toLocaleString("en-IN")} in all` : ""
+        }.`,
       };
     }
   }

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
-import { memoryCards, taskSteps, tasks } from "@/db/schema";
+import { callSessions, memoryCards, taskSteps, tasks } from "@/db/schema";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { nowIso } from "@/lib/utils";
@@ -44,11 +44,18 @@ export async function PATCH(
     const nextStatus = doneCount === allSteps.length && allSteps.length > 0 ? "done" : doneCount > 0 ? "in_progress" : "ready";
 
     await db.update(tasks).set({ status: nextStatus, updatedAt: ts }).where(eq(tasks.id, id));
+    // What a call settled, such as a ticket number, matters more than a count of steps.
+    const settledCalls = await db
+      .select({ id: callSessions.id })
+      .from(callSessions)
+      .where(and(eq(callSessions.taskId, id), isNotNull(callSessions.outcomeSummary)))
+      .limit(1);
+
     await db
       .update(memoryCards)
       .set({
-        lastSummary: `${doneCount}/${allSteps.length} steps completed for ${taskRows[0].title}.`,
-        nextAction: nextStep ? nextStep.title : "All steps done — mark outcome confirmed.",
+        ...(settledCalls.length === 0 && { lastSummary: `${doneCount} of ${allSteps.length} steps done.` }),
+        nextAction: nextStep ? nextStep.title : "Nothing left to do here.",
         updatedAt: ts,
       })
       .where(eq(memoryCards.taskId, id));

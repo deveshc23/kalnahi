@@ -3,15 +3,21 @@ import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, ensureSchema } from "@/db";
 import { callSessions, callTurns, firewallEvents, tasks } from "@/db/schema";
-import { getPolicyWeights, recordFeedbackAndAdapt } from "@/db/repositories";
+import { recordFeedbackAndAdapt } from "@/db/repositories";
+import { buildRefusal } from "@/domain/callScripts";
+import type { FirewallRiskCategory } from "@/domain/firewall";
+import { LanguageCodeSchema } from "@/domain/languages";
 import { computeUiPolicy, type SupportedLanguage, type TaskCategory } from "@/domain/policyEngine";
 import { getSarvamAdapters } from "@/services/sarvam";
+import { fixedLineForBoth } from "@/services/sarvam/fixedLine";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { newId, nowIso } from "@/lib/utils";
 
 const Schema = z.object({
   decision: z.enum(["BLOCK_AND_DEFLECT", "APPROVE_ONCE", "TAKE_OVER"]),
+  /** What the other side speaks, so a refusal reaches them in their own language. */
+  repLanguage: LanguageCodeSchema.optional(),
 });
 
 export async function POST(
@@ -21,7 +27,7 @@ export async function POST(
   try {
     const { id: callId, eventId } = await context.params;
     const sessionId = await requireSession();
-    const { decision } = Schema.parse(await req.json());
+    const { decision, repLanguage: requestedRepLanguage } = Schema.parse(await req.json());
     await ensureSchema();
     const db = getDb();
 
@@ -46,6 +52,7 @@ export async function POST(
     const taskRows = await db.select().from(tasks).where(eq(tasks.id, call.taskId)).limit(1);
     const task = taskRows[0];
     const lang = call.language as SupportedLanguage;
+    const repLanguage = requestedRepLanguage ?? lang;
     const ts = nowIso();
 
     await db.update(firewallEvents).set({ userDecision: decision }).where(eq(firewallEvents.id, eventId));
@@ -58,6 +65,8 @@ export async function POST(
       category: (task?.category as TaskCategory) ?? "global",
       signalType: decision === "APPROVE_ONCE" ? "safety_override" : "safety_confirmed",
     });
+    // The new limits, with this task's own stakes taken into account.
+    const policy = computeUiPolicy(adaptation.after, task?.stakesScore ?? 0.5);
 
     const existingTurns = await db
       .select()
@@ -67,21 +76,25 @@ export async function POST(
 
     let agentTurn = null;
     let audio = null;
+    let translatedText: string | null = null;
 
     if (decision === "BLOCK_AND_DEFLECT") {
-      const deflectionText =
-        lang === "hi"
-          ? "सुरक्षा कारणों से मैं कॉल पर कोई OTP, PIN या कार्ड जानकारी साझा नहीं कर सकता। कृपया लिखित टिकट नंबर और समाधान समय-सीमा भेज दीजिए।"
-          : lang === "en"
-            ? "For security reasons I cannot share any OTP, PIN, or card details over a phone call. Please proceed without it and share my written escalation ticket ID."
-            : "Security ke liye main call pe OTP, PIN ya card detail share nahi kar sakta. Please bina iske process aage badhayein aur written ticket ID bhej dijiye.";
+      const sarvam = getSarvamAdapters();
+      const refusal = await fixedLineForBoth(sarvam.translate, { language: lang, repLanguage }, (spoken) =>
+        buildRefusal({
+          language: spoken,
+          riskCategory: ev.riskCategory as FirewallRiskCategory,
+          taskCategory: (task?.category as TaskCategory) ?? "general",
+          amountInr: task?.amountInr ?? null,
+        })
+      );
 
       agentTurn = {
         id: newId("trn"),
         callSessionId: callId,
         turnIndex: existingTurns.length,
         speaker: "agent",
-        originalText: deflectionText,
+        originalText: refusal.shown,
         language: lang,
         audioDurationMs: null,
         firewallStatus: "SAFE",
@@ -97,21 +110,20 @@ export async function POST(
       };
       await db.insert(callTurns).values(agentTurn);
 
-      const weights = await getPolicyWeights(sessionId, (task?.category as TaskCategory) ?? "global");
-      const policy = computeUiPolicy(weights, task?.stakesScore ?? 0.5);
-      const synth = await getSarvamAdapters().speech.synthesize({
-        text: deflectionText,
-        language: lang,
+      const synth = await sarvam.speech.synthesize({
+        text: refusal.spoken,
+        language: repLanguage,
         pace: policy.voicePace,
       });
-      audio = { ...synth, fallbackText: deflectionText };
+      audio = { ...synth, fallbackText: refusal.spoken };
+      translatedText = refusal.translatedText;
     } else if (decision === "TAKE_OVER") {
       agentTurn = {
         id: newId("trn"),
         callSessionId: callId,
         turnIndex: existingTurns.length,
         speaker: "system",
-        originalText: "Paused autonomous replies — user chose to handle this step directly.",
+        originalText: "You took over. KalNahi stays quiet until the rep speaks again.",
         language: lang,
         audioDurationMs: null,
         firewallStatus: "SAFE",
@@ -124,9 +136,9 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       decision,
-      agentTurn,
+      agentTurn: agentTurn && { ...agentTurn, translatedText, repLanguage },
       audio,
-      adaptation,
+      adaptation: { ...adaptation, uiPolicy: policy },
     });
   } catch (err) {
     return errorResponse(err);

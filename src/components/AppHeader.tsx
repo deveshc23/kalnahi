@@ -1,87 +1,137 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, ShieldCheck, Trash2, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { MARK, WORDMARK } from "@/components/brand/mark";
+import { button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/Notice";
+import { request } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-interface AppHeaderProps {
-  mockMode: boolean;
-  onSessionPurged?: () => void;
+/** In the header the logo hangs from the page's own top line, the way Hindi letters hang from theirs. */
+function HangingLogo() {
+  const nameScale = 0.66;
+  const nameX = MARK.width + 62;
+  return (
+    <svg
+      viewBox={`0 0 ${nameX + WORDMARK.width * nameScale} ${MARK.height}`}
+      className="block h-(--mark) w-auto overflow-visible"
+      role="img"
+      aria-label="KalNahi, all tasks"
+    >
+      <path d={MARK.letters} />
+      <path d={MARK.strike} className="fill-stop" />
+      <path
+        d={WORDMARK.letters}
+        transform={`translate(${nameX} ${MARK.height * (1 - nameScale)}) scale(${nameScale})`}
+      />
+    </svg>
+  );
 }
 
-export function AppHeader({ mockMode, onSessionPurged }: AppHeaderProps) {
-  const [purging, setPurging] = useState(false);
+interface AppHeaderProps {
+  /** Unknown until the first response arrives. */
+  mockMode: boolean | null;
+  onSessionPurged?: () => void;
+  /** On phones, keep only the top line and give the screen to the page. */
+  slim?: boolean;
+}
 
-  async function handlePurge() {
-    if (!confirm("Erase all tasks, transcripts, and learned adaptation data for this browser session?")) return;
-    setPurging(true);
+export function AppHeader({ mockMode, onSessionPurged, slim = false }: AppHeaderProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [erasing, setErasing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function eraseEverything() {
+    setErasing(true);
+    setError(null);
     try {
-      await fetch("/api/session", { method: "DELETE" });
+      await request("/api/session", { method: "DELETE" });
+      dialogRef.current?.close();
       if (onSessionPurged) onSessionPurged();
       else window.location.href = "/";
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Nothing was erased. Try again.");
     } finally {
-      setPurging(false);
+      setErasing(false);
     }
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--ink-primary)] text-white shadow-sm transition-transform group-hover:scale-105">
-            <ShieldCheck className="h-5 w-5 text-[#f59e0b]" />
-          </div>
-          <div className="leading-tight">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
-                KalNahi
-              </span>
-              <span className="text-xs font-medium text-[var(--accent-saffron)]">कल नहीं</span>
-            </div>
-            <p className="hidden text-[11px] text-[var(--ink-muted)] sm:block">
-              Adaptive Execution Agent · Powered by Sarvam AI
-            </p>
-          </div>
+    <header className="[--mark:2.25rem] sm:[--mark:3.1rem]">
+      {/* As thick as the logo's own top line, so the two become one. */}
+      <div className="h-[calc(var(--mark)*0.1926)] bg-ink" aria-hidden="true" />
+      <div className={cn(
+          "mx-auto flex max-w-6xl items-start justify-between gap-3 px-4 pb-3 sm:px-6 sm:pb-5",
+          slim && "max-lg:hidden"
+        )}>
+        <Link href="/" className="-mt-[calc(var(--mark)*0.1926)] shrink-0">
+          <HangingLogo />
         </Link>
 
-        <nav className="flex items-center gap-2 sm:gap-3">
+        <nav aria-label="Main" className="-mr-3 flex items-center sm:gap-3 sm:pt-1">
+          {mockMode !== null && (
+            <span
+              className="inline-flex min-h-11 items-center gap-2 px-2 text-sm font-semibold"
+              title={
+                mockMode
+                  ? "Calls and replies are scripted here, and no Sarvam credits are used."
+                  : "Connected to Sarvam AI. Calls, reading and voice use real credits."
+              }
+            >
+              <span
+                className={cn("size-2.5 rounded-full", mockMode ? "border-2 border-ink" : "bg-go")}
+                aria-hidden="true"
+              />
+              <span className="sm:hidden">{mockMode ? "Demo" : "Live"}</span>
+              <span className="hidden sm:inline">{mockMode ? "Demo simulation" : "Live on Sarvam"}</span>
+            </span>
+          )}
           <Link
             href="/insights"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition hover:border-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            className="hidden min-h-11 items-center rounded-md px-2 text-sm font-semibold hover:bg-wash sm:inline-flex"
           >
-            <Activity className="h-3.5 w-3.5 text-[var(--accent-saffron)]" />
-            <span className="hidden sm:inline">Adaptation & Audit</span>
-            <span className="sm:hidden">Log</span>
+            What it has learned
           </Link>
-
-          <span
-            title={
-              mockMode
-                ? "Running deterministic local mock adapters (zero credits used)"
-                : "Connected live to Sarvam AI APIs"
-            }
-            className={
-              mockMode
-                ? "inline-flex items-center gap-1.5 rounded-full border border-[var(--warn-amber)]/30 bg-[var(--warn-amber-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--warn-amber)]"
-                : "inline-flex items-center gap-1.5 rounded-full border border-[var(--safe-emerald)]/30 bg-[var(--safe-emerald-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--safe-emerald)]"
-            }
-          >
-            <Sparkles className="h-3 w-3" />
-            {mockMode ? "Demo Simulation" : "Live Sarvam"}
-          </span>
-
           <button
             type="button"
-            onClick={handlePurge}
-            disabled={purging}
-            title="Clear session data (privacy purge)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] transition hover:border-[var(--border-subtle)] hover:bg-white hover:text-[var(--block-crimson)] disabled:opacity-50"
-            aria-label="Clear session data"
+            onClick={() => dialogRef.current?.showModal()}
+            className="inline-flex size-11 items-center justify-center rounded-md hover:bg-wash"
+            aria-label="Erase my data"
+            title="Erase my data"
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="size-5" aria-hidden="true" />
           </button>
         </nav>
       </div>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="erase-title"
+        className="m-auto w-[min(92vw,30rem)] rounded-lg p-6 backdrop:bg-black/60 sm:p-8"
+      >
+        <h2 id="erase-title" className="text-2xl">
+          Erase everything?
+        </h2>
+        <p className="mt-3">
+          This deletes your tasks, messages, call records and everything KalNahi has learned about you. You can&apos;t
+          undo it. You&apos;ll start again with the three sample tasks.
+        </p>
+        {error && (
+          <Notice tone="stop" className="mt-4">
+            {error}
+          </Notice>
+        )}
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" onClick={() => void eraseEverything()} disabled={erasing} className={button("stop")}>
+            {erasing ? "Erasing" : "Erase everything"}
+          </button>
+          <button type="button" onClick={() => dialogRef.current?.close()} className={button("quiet")}>
+            Keep it
+          </button>
+        </div>
+      </dialog>
     </header>
   );
 }

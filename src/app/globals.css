@@ -1,59 +1,355 @@
 @import "tailwindcss";
 
+/*
+ * Type: Anek (Ek Type, SIL OFL 1.1), one family drawn for every script KalNahi speaks.
+ * All faces share the same descriptors so the browser treats them as one font and
+ * only downloads the scripts a page actually shows.
+ */
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DC, U+2009-200A, U+2010-2015,
+    U+2018-201E, U+2022, U+2026, U+202F, U+2030, U+2039-203A, U+20AC, U+20B9, U+2122, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-devanagari.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+200C-200D, U+25CC;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-bangla.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0980-09FE;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-gurmukhi.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0A01-0A76;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-gujarati.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0A80-0AFF;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-odia.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0B01-0B77;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-tamil.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0B82-0BFA;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-telugu.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0C00-0C7F;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-kannada.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0C80-0CF3;
+}
+@font-face {
+  font-family: "Anek";
+  src: url("/fonts/anek-malayalam.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 80% 110%;
+  font-display: swap;
+  unicode-range: U+0D00-0D7F;
+}
+
+/*
+ * Colour carries meaning, never decoration (see docs/BRAND.md):
+ *   board  yellow  your move
+ *   stop   red     nahi: refused, struck out
+ *   go     green   safe to continue
+ *   ink    black   KalNahi's own work, and lines that are finished
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-ink: #000000;
+  --color-ink-2: #45443e;
+  --color-ink-3: #66655d;
+  --color-paper: #ffffff;
+  --color-wash: #f3f3ef;
+  --color-rule: #d8d7d0;
+  --color-board: #ffd21e;
+  --color-board-deep: #f0c000;
+  --color-stop: #c8102e;
+  --color-stop-deep: #a50c25;
+  --color-stop-wash: #fdecee;
+  --color-go: #0b7a43;
+  --color-go-wash: #e5f4eb;
+  /* The same signals, lit on the black plate. */
+  --color-lamp-go: #3ddc84;
+  --color-lamp-stop: #ff5468;
+  --color-plate: #000000;
+  --color-plate-2: #2a2a27;
+  --color-plate-ink: #ffffff;
+  --color-plate-ink-2: #c9c8c1;
+
+  --font-sans: "Anek", ui-sans-serif, system-ui, sans-serif;
+
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.4;
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.3125rem;
+  --text-lg--line-height: 1.38;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.2;
+  --text-2xl: 1.875rem;
+  --text-2xl--line-height: 1.12;
+  --text-3xl: 2.375rem;
+  --text-3xl--line-height: 1.06;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+
+  --ease-line: cubic-bezier(0.65, 0, 0.15, 1);
+  --ease-drop: cubic-bezier(0.5, 0, 0.2, 1.25);
+}
+
 :root {
-  --bg-canvas: #f8f7f4;
-  --bg-surface: #ffffff;
-  --bg-muted: #f1efe9;
-  --ink-primary: #111827;
-  --ink-secondary: #4b5563;
-  --ink-muted: #6b7280;
-  --border-subtle: #e5e2d9;
-  --accent-saffron: #c25e0b;
-  --accent-saffron-soft: #fff4e8;
-  --safe-emerald: #047857;
-  --safe-emerald-soft: #ecfdf5;
-  --warn-amber: #b45309;
-  --warn-amber-soft: #fffbeb;
-  --block-crimson: #be123c;
-  --block-crimson-soft: #fff1f2;
-  --indigo-soft: #eef2ff;
-  --indigo-ink: #4338ca;
+  color-scheme: light;
+  /* Set on <html> from the learned policy. Every size is in rem, so this scales the whole page. */
   --font-scale: 1;
+  --type-width: 96%;
 }
 
-html,
+html {
+  font-size: calc(100% * var(--font-scale));
+  transition: font-size 420ms var(--ease-line);
+}
+html[data-density="compact"] {
+  --type-width: 88%;
+}
+html[data-density="guided"] {
+  --type-width: 104%;
+}
+
 body {
-  background-color: var(--bg-canvas);
-  color: var(--ink-primary);
-  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: 450;
+  font-stretch: var(--type-width);
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-.adaptive-root {
-  font-size: calc(1rem * var(--font-scale, 1));
-  transition: font-size 450ms cubic-bezier(0.22, 1, 0.36, 1);
+h1,
+h2,
+h3 {
+  font-weight: 750;
+  text-wrap: balance;
 }
 
-@keyframes slide-up-fade {
-  0% {
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: var(--color-board);
+  color: var(--color-ink);
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+.on-plate :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible,
+.on-stop :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: var(--color-white);
+}
+
+button:not(:disabled),
+summary,
+select {
+  cursor: pointer;
+}
+
+.tnum {
+  font-feature-settings: "tnum" 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* The line                                                            */
+/* ------------------------------------------------------------------ */
+
+/* Drawn across the top of a task as its steps get done. */
+.line-track {
+  height: 8px;
+  background: var(--color-rule);
+}
+.line-fill {
+  height: 100%;
+  background: var(--color-ink);
+  transform-origin: left;
+  transition: transform 700ms var(--ease-line);
+}
+
+/*
+ * Crossing something out. The line sits above the text (a transparent copy carries it),
+ * and travels along each wrapped row in reading order.
+ */
+.struck {
+  position: relative;
+  display: block;
+}
+.struck-line {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+.struck-line > span {
+  background-image: linear-gradient(var(--struck-color, var(--color-ink)), var(--struck-color, var(--color-ink)));
+  background-repeat: no-repeat;
+  background-position: 0 54%;
+  background-size: 0% var(--struck-weight, 0.12em);
+  transition: background-size 420ms var(--ease-line);
+}
+.struck[data-on="true"] .struck-line > span {
+  background-size: 100% var(--struck-weight, 0.12em);
+}
+.struck[data-on="true"][data-draw="true"] .struck-line > span {
+  animation: strike-through 480ms var(--ease-line) 120ms both;
+}
+@keyframes strike-through {
+  from {
+    background-size: 0% var(--struck-weight, 0.12em);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tomorrow, struck out. Today, finished.                              */
+/* ------------------------------------------------------------------ */
+
+.word-strike {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.word-strike[data-from="topline"] {
+  animation: line-drops 520ms var(--ease-drop) 380ms both;
+}
+.word-strike[data-from="left"] {
+  animation: line-wipes 460ms var(--ease-line) 380ms both;
+}
+.word-today {
+  animation: line-wipes 380ms var(--ease-line) 860ms both;
+}
+.word-topline {
+  animation: line-wipes 420ms var(--ease-line) 1160ms both;
+}
+@keyframes line-drops {
+  from {
+    transform: translateY(var(--drop)) rotate(var(--tilt));
+  }
+}
+@keyframes line-wipes {
+  from {
+    clip-path: inset(-20% 100% -20% 0);
+  }
+  to {
+    clip-path: inset(-20% 0 -20% 0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The phone line                                                      */
+/* ------------------------------------------------------------------ */
+
+.voice-bar {
+  transform: scaleY(0.05);
+  transition: transform 240ms ease-out;
+}
+.voice-line[data-live="true"] .voice-bar {
+  animation: voice 900ms ease-in-out infinite alternate;
+  animation-delay: var(--at);
+}
+@keyframes voice {
+  from {
+    transform: scaleY(0.08);
+  }
+  to {
+    transform: scaleY(var(--peak));
+  }
+}
+
+@keyframes rise {
+  from {
     opacity: 0;
-    transform: translate(-50%, 16px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translateY(10px);
   }
 }
-
-.animate-diff-toast {
-  animation: slide-up-fade 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.rise {
+  animation: rise 260ms ease-out both;
 }
 
-@keyframes pulse-soft {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.blink {
+  animation: blink 1.2s ease-in-out infinite;
 }
 
-.animate-pulse-soft {
-  animation: pulse-soft 1.8s ease-in-out infinite;
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 320ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+  .voice-line[data-live="true"] .voice-bar {
+    animation: none;
+    transform: scaleY(0.4);
+  }
 }

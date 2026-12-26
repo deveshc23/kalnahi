@@ -1,26 +1,29 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+const TITLE = "KalNahi: not tomorrow, today";
+const DESCRIPTION =
+  "Type it, say it or drop the bill. KalNahi reads the paperwork, writes the message and makes the call in 10 Indian languages. It never gives out your OTP.";
+
 export const metadata: Metadata = {
-  title: "KalNahi — Not Tomorrow | Finish Pending Work Safely",
-  description:
-    "Upload a bill, speak in Hinglish or 10 Indian languages, or type what's stuck. KalNahi decodes paperwork, dispatches replies, guards live calls against OTP traps, and adapts automatically.",
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: "KalNahi",
+  openGraph: { title: TITLE, description: DESCRIPTION, siteName: "KalNahi", type: "website", locale: "en_IN" },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#ffd21e",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en-IN">
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
+        <link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
-      <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] antialiased">
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
