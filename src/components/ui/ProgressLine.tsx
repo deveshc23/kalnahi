@@ -15,6 +15,7 @@ export function ProgressLine({ done, total, className }: ProgressLineProps) {
   return (
     <div
       role="progressbar"
+      aria-label="Steps done"
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={done}

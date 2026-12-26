@@ -9,7 +9,6 @@ import { LANGUAGE_NAMES, type SupportedLanguage } from "@/domain/languages";
 import { formatClock, useRecorder, type VoiceClip } from "@/hooks/useRecorder";
 import { request } from "@/lib/api";
 import { DOCUMENT_TYPES, checkUpload } from "@/lib/upload";
-import { cn } from "@/lib/utils";
 import { IntakeProgress, stagesFor, type IntakeStage } from "./IntakeProgress";
 
 const STARTERS = [
@@ -240,7 +239,7 @@ export function IntakeComposer({ language, onLanguageChange, mockMode, onCreated
 
 function Attachment({ icon, label, onRemove }: { icon: React.ReactNode; label: string; onRemove: () => void }) {
   return (
-    <li className={cn("flex min-w-0 max-w-full items-center gap-2 rounded-md bg-wash pl-3 font-semibold")}>
+    <li className="flex min-w-0 max-w-full items-center gap-2 rounded-md bg-wash pl-3 font-semibold">
       {icon}
       <span className="truncate">{label}</span>
       <button

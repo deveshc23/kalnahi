@@ -98,25 +98,23 @@ function ScoreLine({ label, value, limit, verb, good = false }: ScoreLineProps) 
   const over = limit !== undefined && value >= limit;
   const fill = good ? "bg-lamp-go" : over ? (verb === "stops" ? "bg-lamp-stop" : "bg-board") : "bg-plate-ink-2";
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <dt>
-          <span className={cn("mr-2", over ? "font-bold" : "text-plate-ink-2")}>{label}</span>
-          {limit !== undefined && (
-            <span className="inline-block text-sm text-plate-ink-2">
-              {verb} at {percent(limit)}
-            </span>
-          )}
-        </dt>
-        <dd className="tnum font-bold">{percent(value)}</dd>
-      </div>
-      <div className="relative mt-1.5 h-2 bg-plate-2" aria-hidden="true">
+    <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
+      <dt>
+        <span className={cn("mr-2", over ? "font-bold" : "text-plate-ink-2")}>{label}</span>
+        {limit !== undefined && (
+          <span className="inline-block text-sm text-plate-ink-2">
+            {verb} at {percent(limit)}
+          </span>
+        )}
+      </dt>
+      <dd className="tnum font-bold">{percent(value)}</dd>
+      <dd className="relative col-span-2 mt-1.5 h-2 bg-plate-2" aria-hidden="true">
         <span
           className={cn("absolute inset-y-0 left-0 origin-left transition-[width,background-color] duration-500", fill)}
           style={{ width: percent(value) }}
         />
         {limit !== undefined && <span className="absolute -inset-y-1 w-0.5 bg-white" style={{ left: percent(limit) }} />}
-      </div>
+      </dd>
     </div>
   );
 }
