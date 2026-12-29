@@ -28,8 +28,11 @@ export interface ChatAnswer {
 
 interface Options {
   sessionAffinityId?: string;
-  /** Hears the answer while it is being written: always all of it so far. Without it the answer comes in one piece. */
-  onText?: (soFar: string) => void;
+  /**
+   * Hears the answer while it is being written: always all of it so far. Without it the answer comes in one piece.
+   * If it says true, that is enough, and the rest isn't waited for.
+   */
+  onText?: (soFar: string) => boolean | void;
 }
 
 const request = (body: object): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -59,7 +62,7 @@ export async function askChat(body: ChatRequest, { onText, sessionAffinityId }: 
   return wholeAnswer(await sarvamFetch<ChatCompletionResponse>(PATH, request(body), { sessionAffinityId }));
 }
 
-function streamChat(body: ChatRequest, onText: (soFar: string) => void, sessionAffinityId?: string): Promise<ChatAnswer> {
+function streamChat(body: ChatRequest, onText: NonNullable<Options["onText"]>, sessionAffinityId?: string): Promise<ChatAnswer> {
   return sarvamRead(PATH, request({ ...body, stream: true, stream_options: { include_usage: true } }), { sessionAffinityId }, async (res) => {
     // A server that doesn't stream answers in one piece.
     if (!res.body || res.headers.get("content-type")?.includes("application/json")) {
@@ -78,7 +81,7 @@ function streamChat(body: ChatRequest, onText: (soFar: string) => void, sessionA
       if (usage) answer.usage = usage;
       if (choice?.delta?.content) {
         answer.content += choice.delta.content;
-        onText(answer.content);
+        if (onText(answer.content) === true) return answer;
       }
     }
     // Without a reason to finish, the connection broke off in the middle.

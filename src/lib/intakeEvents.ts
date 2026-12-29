@@ -14,8 +14,8 @@ export type IntakeStageName = "listen" | "read" | "plan" | "weigh";
 
 /**
  * What the browser hears while a note is being worked on. The keys of `write`:
- * `heard`, `paper` (what the document says), `fact.<label>` from the document, and for each task
- * `<n>.title`, `<n>.step.<m>` and `<n>.message`.
+ * `heard`, `paper` (what the document says), `fact.<label>` from the document until all of it is explained, and for each
+ * task `<n>.title`, `<n>.step.<m>`, `<n>.detail.<m>`, `<n>.next` and `<n>.message`.
  */
 export type IntakeEvent<Workspace = unknown> =
   | { type: "stage"; stage: IntakeStageName; done: boolean }
@@ -23,24 +23,35 @@ export type IntakeEvent<Workspace = unknown> =
   | { type: "done"; result: IntakeResult; workspace: Workspace }
   | ProblemEvent;
 
+interface TaskTexts {
+  title: string;
+  steps: Array<{ title: string; detail: string }>;
+  next: string;
+  message: string;
+}
+
 /** A plan as single texts, so that only the new words travel. */
-export function planTexts(plan: { tasks: Array<{ title: string; steps: string[]; message: string }> }): Record<string, string> {
+export function planTexts(plan: { tasks: TaskTexts[] }): Record<string, string> {
   return Object.fromEntries(
-    plan.tasks.flatMap(({ title, steps, message }, i) => [
+    plan.tasks.flatMap(({ title, steps, next, message }, i) => [
       [`${i}.title`, title],
-      ...steps.map((step, n) => [`${i}.step.${n}`, step]),
+      ...steps.flatMap((step, n) => [
+        [`${i}.step.${n}`, step.title],
+        [`${i}.detail.${n}`, step.detail],
+      ]),
+      [`${i}.next`, next],
       [`${i}.message`, message],
     ])
   ) as Record<string, string>;
 }
 
 /** The other way round, for the screen. */
-export function planFromTexts(texts: Record<string, string>): Array<{ title: string; steps: string[]; message: string }> {
-  const tasks: Array<{ title: string; steps: string[]; message: string }> = [];
+export function planFromTexts(texts: Record<string, string>): TaskTexts[] {
+  const tasks: TaskTexts[] = [];
   for (let i = 0; texts[`${i}.title`]; i++) {
-    const steps: string[] = [];
-    for (let n = 0; texts[`${i}.step.${n}`]; n++) steps.push(texts[`${i}.step.${n}`]!);
-    tasks.push({ title: texts[`${i}.title`]!, steps, message: texts[`${i}.message`] ?? "" });
+    const steps: TaskTexts["steps"] = [];
+    for (let n = 0; texts[`${i}.step.${n}`]; n++) steps.push({ title: texts[`${i}.step.${n}`]!, detail: texts[`${i}.detail.${n}`] ?? "" });
+    tasks.push({ title: texts[`${i}.title`]!, steps, next: texts[`${i}.next`] ?? "", message: texts[`${i}.message`] ?? "" });
   }
   return tasks;
 }

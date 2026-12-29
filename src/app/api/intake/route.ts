@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ensureSchema, getDb, writeTogether } from "@/db";
 import { documents, drafts, memoryCards, taskLinks, taskSteps, tasks } from "@/db/schema";
 import { LanguageCodeSchema } from "@/domain/languages";
-import { getPolicyWeights, recordFeedbackAndAdapt } from "@/db/repositories";
+import { getPolicyWeights, learnFrom, profilesOf } from "@/db/repositories";
 import { sarvamFor } from "@/services/sarvam";
 import { documentLine } from "@/services/sarvam/ownWords";
 import type { DictateResult, SarvamAdapterSuite } from "@/services/sarvam/types";
@@ -163,9 +163,11 @@ async function workOn(
           ...paper,
           language: languageHint,
           explainIn,
-          onProgress: (facts) => alsoShow(Object.fromEntries(facts.map(([label, value]) => [`fact.${label}`, value]))),
+          onProgress: ({ facts, summary }) => alsoShow({ ...Object.fromEntries(facts.map(([label, value]) => [`fact.${label}`, value])), paper: summary }),
         })
       ).then((doc) => {
+        // Now the explanation takes the place of the single facts, and the plan has more room.
+        shown = Object.fromEntries(Object.entries(shown).filter(([key]) => !key.startsWith("fact.")));
         alsoShow({ paper: doc.plainSummary });
         return doc;
       }),
@@ -209,7 +211,10 @@ async function workOn(
   );
 
   // 4. Everything that can fail comes before the first save, and the database takes all of it or nothing.
-  const scored = await Promise.all(decomposition.tasks.map(async (item) => ({ item, prismScores: await stakesOf(item.category) })));
+  const [scored, profiles] = await Promise.all([
+    Promise.all(decomposition.tasks.map(async (item) => ({ item, prismScores: await stakesOf(item.category) }))),
+    language === weights.preferredLanguage ? null : profilesOf(sessionId),
+  ]);
   tell({ type: "stage", stage: "weigh", done: true });
 
   const db = getDb();
@@ -341,12 +346,9 @@ async function workOn(
       createdLinks.push({ id: linkId, sourceTaskId: sourceId, targetTaskId: targetId });
     }
   }
+  // The language of the note says something about the person, too.
+  if (profiles) rows.push(...learnFrom(profiles, { sessionId, taskId: primaryTaskId, signalType: "language_switched", language }).saves);
   await writeTogether(rows);
-
-  // Emit implicit language/voice adaptation signals
-  if (language !== weights.preferredLanguage) {
-    await recordFeedbackAndAdapt({ sessionId, taskId: primaryTaskId, signalType: "language_switched", language });
-  }
 
   return {
     tasks: createdTasks,

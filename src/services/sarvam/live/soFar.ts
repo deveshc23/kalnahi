@@ -1,5 +1,5 @@
 import { isClosed, type PartialJson } from "@/lib/partialJson";
-import type { PlanSoFar } from "../types";
+import type { PaperSoFar, PlanSoFar } from "../types";
 import { CATEGORY } from "./answers";
 
 /**
@@ -28,8 +28,9 @@ export function planSoFar(part: PartialJson, { most, withMessage, repair }: { mo
           title: words(task.title, repair),
           category: "category" in task && isClosed(part, ["tasks", i, "category"]) ? CATEGORY.parse(task.category) : null,
           steps: items(task.steps)
-            .map((step) => words(fields(step).title, repair))
-            .filter(Boolean),
+            .map((step) => ({ title: words(fields(step).title, repair), detail: words(fields(step).descriptionPlain, repair) }))
+            .filter((step) => step.title),
+          next: words(task.nextAction, repair),
           message: withMessage ? withoutBlanks(words(fields(task.draft).body, repair)) : "",
         };
       }),
@@ -48,8 +49,15 @@ export function messageSoFar({ value }: PartialJson, repair: Repair, blanksAllow
   return { subject: words(subject, repair), body: blanksAllowed ? text : withoutBlanks(text) };
 }
 
-/** Only the facts that are written out in full. */
-export const factsSoFar = (part: PartialJson): Array<[string, string]> =>
-  Object.entries(fields(fields(part.value).extractedFields)).flatMap(([label, value]): Array<[string, string]> =>
-    (typeof value === "string" || typeof value === "number") && isClosed(part, ["extractedFields", label]) && !/^(null|none|n\/a|unknown|)$/i.test(String(value).trim()) ? [[label, String(value)]] : []
-  );
+/** Only the facts that are written out in full. Of the explanation only the first sentence: which one follows is settled at the end. */
+export function paperSoFar(part: PartialJson, repair: Repair): PaperSoFar {
+  const { extractedFields, whatItIs } = fields(part.value);
+  return {
+    facts: Object.entries(fields(extractedFields)).flatMap(([label, value]): PaperSoFar["facts"] =>
+      (typeof value === "string" || typeof value === "number") && isClosed(part, ["extractedFields", label]) && !/^(null|none|n\/a|unknown|)$/i.test(String(value).trim())
+        ? [[label, repair(String(value))]]
+        : []
+    ),
+    summary: words(whatItIs, repair),
+  };
+}

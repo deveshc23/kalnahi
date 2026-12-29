@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLiveSarvamAdapters } from "@/services/sarvam/live";
-import type { PlanSoFar } from "@/services/sarvam/types";
+import type { ParsedDocumentResult, PlanSoFar } from "@/services/sarvam/types";
 import { streamed } from "./fixtures/streams";
 
 /** People read 105B's answer while it is being written. What is saved is the same as without that. */
@@ -79,7 +79,9 @@ describe("A plan that is still being written", () => {
     expect(chats[0]).toMatchObject({ stream: true, stream_options: { include_usage: true }, reasoning_effort: "none" });
     expect(seen.length).toBeGreaterThan(5);
     expect(seen.find((p) => p.tasks.length > 0)!.tasks).toHaveLength(1);
-    expect(seen.at(-1)!.tasks).toEqual(result.tasks.map((t) => ({ title: t.title, category: t.category, steps: t.steps.map((s) => s.title), message: t.draft!.body })));
+    expect(seen.at(-1)!.tasks).toEqual(
+      result.tasks.map((t) => ({ title: t.title, category: t.category, steps: t.steps.map((s) => ({ title: s.title, detail: s.descriptionPlain })), next: t.nextAction, message: t.draft!.body }))
+    );
     // Nothing that was shown is taken back.
     for (const { tasks } of seen) tasks.forEach((t, i) => expect(result.tasks[i]!.title.startsWith(t.title)).toBe(true));
   });
@@ -122,6 +124,71 @@ describe("A plan that is still being written", () => {
     expect(known).toBeGreaterThan(-1);
     expect(known).toBeLessThan(seen.findIndex((p) => (p.tasks[0]?.message ?? "") !== ""));
     expect(seen.every((p) => p.tasks.every((t) => t.category === null || ["refund_dispute", "booking_followup"].includes(t.category)))).toBe(true);
+  });
+});
+
+describe("Between the steps and the message", () => {
+  it("shows what 105B writes there, so that the screen doesn't stand still", async () => {
+    const steps = [{ title: "Look at the order", descriptionPlain: "It is under Orders in the app.", stepType: "review_doc" }];
+    answers = [() => streamed(JSON.stringify({ tasks: [task(1, { steps, nextAction: "Open the app now." })], links: [] }), { size: 25, pause: aMoment })];
+    const { result, seen } = await plan();
+    const before = seen.flatMap((p) => p.tasks).filter((t) => t.steps.length > 0 && t.message === "");
+    expect(before.some((t) => /^It is under/.test(t.steps[0]!.detail) && t.next === "")).toBe(true);
+    expect(before.some((t) => t.next === result.tasks[0]!.nextAction)).toBe(true);
+    // Every word is one that is saved.
+    for (const t of seen.flatMap((p) => p.tasks)) {
+      expect("Open the app now.".startsWith(t.next)).toBe(true);
+      // KalNahi adds the step to send the message itself, at the end.
+      expect("It is under Orders in the app.".startsWith(t.steps[0]?.detail ?? "")).toBe(true);
+    }
+  });
+});
+
+describe("A plan for one paper", () => {
+  const PAPER: ParsedDocumentResult = {
+    docType: "bill",
+    vendorName: "Apollo",
+    referenceId: null,
+    amountInr: 18450,
+    dueDate: null,
+    extractedFields: {},
+    redFlags: ["Pack B is billed twice, ₹2,200 too much."],
+    plainSummary: "This is a hospital bill.",
+    ocrConfidence: 0.9,
+    rawTextPreview: "",
+  };
+  const planFor = (second_matter: number) => {
+    judged = { owes_something: 0.9, second_matter };
+    return createLiveSarvamAdapters().llm.decomposeTasks({ text: "Is this right?", language: "en", documentContext: PAPER, simplicityPref: 0.42, onProgress: () => undefined });
+  };
+
+  it("doesn't wait for a second task that nobody will see", async () => {
+    let written = "";
+    answers = [
+      () =>
+        streamed(JSON.stringify(PLAN), {
+          size: 40,
+          pause: (soFar) => {
+            written = soFar;
+            return aMoment();
+          },
+        }),
+      () => whole(PLAN),
+    ];
+    const early = await planFor(0.05);
+    expect(written).not.toContain('"Company 2"');
+    expect(chats).toHaveLength(1);
+
+    // The same plan as when all of it is read.
+    chats = [];
+    answers = [() => streamed(JSON.stringify(PLAN), { size: 10_000 })];
+    expect(await planFor(0.05)).toEqual(early);
+    expect(early.tasks).toHaveLength(1);
+  });
+
+  it("is read to its end when the note names another matter, too", async () => {
+    answers = [() => streamed(JSON.stringify(PLAN), { size: 40, pause: aMoment })];
+    expect((await planFor(0.9)).tasks).toHaveLength(2);
   });
 });
 
