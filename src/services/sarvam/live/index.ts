@@ -16,7 +16,7 @@ import { companion } from "./companion";
 import { companySearch } from "./companySearch";
 import { documentText, type DocAiResults } from "./documentText";
 import { askPrism, type PrismResponse } from "./prism";
-import { closedTasks, factsSoFar, messageSoFar, planSoFar } from "./soFar";
+import { closedTasks, messageSoFar, paperSoFar, planSoFar } from "./soFar";
 import { sarvamFetch } from "./request";
 import { spokenLanguage } from "./spokenLanguage";
 import { streamVoice } from "./voice";
@@ -44,17 +44,20 @@ function extractJsonObject(raw: string): string {
 }
 
 /** 105B writes faster than anybody reads, so its words are looked at a few times a second. */
-function nowAndThen(look: (soFar: string) => void, everyMs = 40) {
+function nowAndThen(look: (soFar: string) => boolean, everyMs = 40) {
   let last = -Infinity;
   return (soFar: string) => {
-    if (performance.now() - last < everyMs) return;
+    if (performance.now() - last < everyMs) return false;
     last = performance.now();
-    look(soFar);
+    return look(soFar);
   };
 }
 
-/** How long to wait before each look at a document that is being read: often at first, and 15 seconds in all. Sarvam allows 6,000 looks a minute. */
-const LOOK_AGAIN_MS = [...Array<number>(20).fill(300), ...Array<number>(9).fill(1000)];
+/**
+ * How long to wait before each look at a document that is being read, 15 seconds in all. One page takes about 1.7 seconds,
+ * so the looks are close together around then. Sarvam allows 6,000 a minute.
+ */
+const LOOK_AGAIN_MS = [600, ...Array<number>(44).fill(100), ...Array<number>(10).fill(1000)];
 
 interface DocAiJobResponse {
   job_id?: string;
@@ -109,10 +112,19 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
     problem: string;
     /** Sees the answer while it is being written. Only the first try is streamed: the second is the safe one. */
     onPart?: (part: PartialJson) => void;
+    /** The answer, as soon as all that KalNahi needs of it is there. Whatever 105B would still write is not waited for. */
+    enough?: (part: PartialJson) => object | null;
   }): Promise<T> {
-    const { onPart } = input;
+    const { onPart, enough } = input;
     const repair = withNumbersFrom(input.user);
     for (let attempt = 1; attempt <= 2; attempt++) {
+      let early: object | null = null;
+      const look = (soFar: string) => {
+        const part = partialJson(soFar);
+        onPart?.(part);
+        early = enough?.(part) ?? null;
+        return early !== null;
+      };
       const { content, finishReason, usage } = await askChat(
         {
           model: "sarvam-105b",
@@ -124,10 +136,11 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
           reasoning_effort: "none",
           max_tokens: 4000,
         },
-        { onText: attempt === 1 && onPart ? nowAndThen((soFar) => onPart(partialJson(soFar))) : undefined }
+        { onText: attempt === 1 && onPart ? nowAndThen(look) : undefined }
       );
       try {
-        return input.shape.parse(JSON.parse(extractJsonObject(content), (_, value: unknown) => (typeof value === "string" ? repair(value) : value)));
+        const written = early ? JSON.stringify(early) : extractJsonObject(content);
+        return input.shape.parse(JSON.parse(written, (_, value: unknown) => (typeof value === "string" ? repair(value) : value)));
       } catch (err) {
         // Lengths and field names only. The answer itself can hold what the person wrote.
         logger.warn("sarvam_answer_unusable", {
@@ -316,6 +329,11 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
               }
               report();
             }),
+          // For one paper there is one task. In 3 of 12 plans for a bill, 105B went on with a second one for two seconds.
+          enough: (part) => {
+            const tasks = onlyThisPaper ? closedTasks(part, repair) : [];
+            return tasks.length > 0 ? { tasks: tasks.slice(0, 1), links: [] } : null;
+          },
         });
 
         const planned = plan.tasks.slice(0, most);
@@ -323,7 +341,15 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         const [first] = tasks;
         if (first && printed && (!first.dueDate || printed < first.dueDate)) first.dueDate = printed;
         // What people have read so far is what will be saved.
-        onProgress?.({ tasks: tasks.map((t) => ({ title: t.title, category: t.category, steps: t.steps.map((s) => s.title), message: t.draft?.body ?? "" })) });
+        onProgress?.({
+          tasks: tasks.map((t) => ({
+            title: t.title,
+            category: t.category,
+            steps: t.steps.map((s) => ({ title: s.title, detail: s.descriptionPlain })),
+            next: t.nextAction,
+            message: t.draft?.body ?? "",
+          })),
+        });
         return { tasks, links: tasks.length > 1 ? plan.links : [] };
       },
 
@@ -710,6 +736,8 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
         }
 
         const reader = languageForPrompt(explainIn ? await explainIn : language);
+        const source = text.slice(0, 24_000);
+        const repair = withNumbersFrom(source);
         const facts = await askForJson({
           system: [
             "You read Indian bills, notices and medical papers for someone who finds them hard.",
@@ -725,10 +753,10 @@ export function createLiveSarvamAdapters(): SarvamAdapterSuite {
             "dueDate: the last day to pay, reply or claim, if it's printed on the paper. The day of the paper itself, or of a visit or a flight, is not one.",
             `Write the labels, redFlags, whatItIs, whatToCheck and lostByAgreeing in ${reader}, for someone with no legal or medical training.`,
           ].join("\n"),
-          user: text.slice(0, 24_000),
+          user: source,
           shape: DOCUMENT_FACTS,
           problem: "KalNahi read this file but couldn't make sense of it. Try again, or remove it and type what it says.",
-          onPart: onProgress && ((part) => onProgress(factsSoFar(part))),
+          onPart: onProgress && ((part) => onProgress(paperSoFar(part, repair))),
         });
 
         return { ...facts, rawTextPreview: text.slice(0, 300) };

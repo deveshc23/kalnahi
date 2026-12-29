@@ -75,7 +75,7 @@ const PLANNED: DecomposedTaskItem = {
   spokenScript: "It is late.",
   draft: { channel: "email", subject: "Refund", body: "Please send ₹1,899 back." },
 };
-const partly = (more: Partial<PlanSoFar["tasks"][number]>): PlanSoFar => ({ tasks: [{ title: "", category: null, steps: [], message: "", ...more }] });
+const partly = (more: Partial<PlanSoFar["tasks"][number]>): PlanSoFar => ({ tasks: [{ title: "", category: null, steps: [], next: "", message: "", ...more }] });
 
 describe("A note while KalNahi works on it", () => {
   it("shows the plan as it is written, and then the tasks, without asking for them again", async () => {
@@ -90,7 +90,7 @@ describe("A note while KalNahi works on it", () => {
       onProgress!(partly({ title: "Get the refund", category: "refund_dispute" }));
       await wait(1);
       order.push("plan is over");
-      onProgress!(partly({ title: PLANNED.title, category: PLANNED.category, steps: ["Look at the order"], message: PLANNED.draft!.body }));
+      onProgress!(partly({ title: PLANNED.title, category: PLANNED.category, steps: [{ title: "Look at the order", detail: "Open the app." }], next: "Look at it.", message: PLANNED.draft!.body }));
       return { tasks: [PLANNED], links: [] };
     });
 
@@ -101,7 +101,9 @@ describe("A note while KalNahi works on it", () => {
 
     expect(events.filter((e) => e.type === "stage").map((e) => `${e.stage} ${e.done}`)).toEqual(["plan false", "weigh false", "plan true", "weigh true"]);
     expect(events.filter((e) => e.type === "write")[0]).toEqual({ type: "write", key: "0.title", from: 0, text: "Get the" });
-    expect(planFromTexts(textsIn(events))).toEqual([{ title: "Get the refund", steps: ["Look at the order"], message: "Please send ₹1,899 back." }]);
+    expect(planFromTexts(textsIn(events))).toEqual([
+      { title: "Get the refund", steps: [{ title: "Look at the order", detail: "Open the app." }], next: "Look at it.", message: "Please send ₹1,899 back." },
+    ]);
     // Prism didn't wait for the end of the plan, and was asked once.
     expect(order).toEqual(["weigh refund_dispute", "plan is over"]);
 
@@ -135,7 +137,8 @@ describe("A note while KalNahi works on it", () => {
     const read = documentAi.parseAndExtract.bind(documentAi);
     vi.spyOn(documentAi, "parseAndExtract").mockImplementation(async (input) => {
       order.push("reads");
-      input.onProgress!([["Total to pay", "₹18,450"]]);
+      input.onProgress!({ facts: [["Total to pay", "₹18,450"]], summary: "" });
+      input.onProgress!({ facts: [["Total to pay", "₹18,450"]], summary: "A hospital" });
       order.push(`explains in ${await input.explainIn}`);
       return read(input);
     });
@@ -144,7 +147,10 @@ describe("A note while KalNahi works on it", () => {
     form.append("file", new File(["%PDF-1.4 bill"], "apollo.pdf", { type: "application/pdf" }));
     const events = await eventsOf<IntakeEvent>(await intake(new Request("http://localhost/api", { method: "POST", headers: LIVE, body: form })));
     expect(order).toEqual(["listens", "reads", "has heard", "explains in ta"]);
-    expect(textsIn(events)).toMatchObject({ heard: "இது சரியா?", "fact.Total to pay": "₹18,450", paper: expect.stringMatching(/\S/) as string });
+    // The explanation begins below the facts. Once it is whole, it takes their place.
+    const texts = events.map((_, i) => textsIn(events.slice(0, i + 1)));
+    expect(texts).toContainEqual(expect.objectContaining({ "fact.Total to pay": "₹18,450", paper: "A hospital" }));
+    expect(texts.at(-1)).toMatchObject({ heard: "இது சரியா?", "fact.Total to pay": "", paper: expect.stringMatching(/\S{3}/) as string });
     expect(events.at(-1)).toMatchObject({ type: "done", result: { transcribedText: "இது சரியா?" } });
   });
 
@@ -189,12 +195,11 @@ describe("The note on the screen", () => {
 
   it("has what was heard, read and planned so far", () => {
     expect(html({})).toBe("");
-    const all = html({ heard: "Yeh bill sahi hai?", "fact.Total to pay": "₹18,450", "0.title": "Ask Apollo", "0.step.0": "Look at line 9", "0.message": "Hello <b>Apollo</b>" });
-    for (const words of ["Yeh bill sahi hai?", "Total to pay", "₹18,450", "Ask Apollo", "Look at line 9", "Hello &lt;b&gt;Apollo"]) expect(all).toContain(words);
-    // Once the paper is explained, the explanation takes the place of the single facts.
-    const explained = html({ "fact.Total to pay": "₹18,450", paper: "A hospital bill." });
-    expect(explained).toContain("A hospital bill.");
-    expect(explained).not.toContain("Total to pay");
+    const all = html({ heard: "Yeh bill sahi hai?", "fact.Total to pay": "₹18,450", "0.title": "Ask Apollo", "0.step.0": "Look at line 9", "0.detail.0": "It is there twice.", "0.next": "Call the desk.", "0.message": "Hello <b>Apollo</b>" });
+    for (const words of ["Yeh bill sahi hai?", "Total to pay", "₹18,450", "Ask Apollo", "Look at line 9", "It is there twice.", "Call the desk.", "Hello &lt;b&gt;Apollo"]) expect(all).toContain(words);
+    // The facts stay until the explanation is whole, and then the server takes them away.
+    expect(html({ "fact.Total to pay": "₹18,450", paper: "A hospital" })).toMatch(/Total to pay.*₹18,450.*A hospital/s);
+    expect(html({ "fact.Total to pay": "", paper: "A hospital bill." })).not.toContain("Total to pay");
   });
 
   it("marks only what the server says it is doing", () => {

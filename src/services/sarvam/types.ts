@@ -58,9 +58,19 @@ export interface PlanSoFar {
     title: string;
     /** Null until it is settled. */
     category: TaskCategory | null;
-    steps: string[];
+    steps: Array<{ title: string; detail: string }>;
+    /** The one thing to do now. */
+    next: string;
     message: string;
   }>;
+}
+
+/** What is known about a paper while 105B is still reading it. For the eyes only, too. */
+export interface PaperSoFar {
+  /** Such as "Total to pay" and "₹18,450". */
+  facts: Array<[label: string, value: string]>;
+  /** The beginning of `plainSummary`. */
+  summary: string;
 }
 
 /** Hears a message while it is being written. */
@@ -228,8 +238,7 @@ export interface SarvamAdapterSuite {
       language: SupportedLanguage;
       /** The language to explain it in, if that is still being found out. The pages are read meanwhile. */
       explainIn?: Promise<SupportedLanguage>;
-      /** The facts found so far, such as "Total to pay" and "₹18,450". */
-      onProgress?: (facts: Array<[label: string, value: string]>) => void;
+      onProgress?: (paper: PaperSoFar) => void;
     }): Promise<ParsedDocumentResult>;
   };
   speech: {
