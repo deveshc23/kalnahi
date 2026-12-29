@@ -360,7 +360,7 @@ Every significant product or technical decision is recorded here with rationale,
   | From a tap on "Open" to the steps | 0.57 to 0.76 s | 0.45 to 0.52 s |
   | From a tap on "Practise the call" to the call | 0.29 to 0.46 s | 0.06 to 0.07 s |
 
-  How long a whole note takes depends on how fast 105B writes at that moment, and that changes within minutes. The same typed note was done after 2.9 to 3.4 seconds in the morning, after 4.3 to 4.6 right after the change went live, and after 3.2 seconds eight minutes later. Run side by side in the slow minutes, a bill took 8.0 seconds with either version. A typed note took 4.8 seconds with the old and 5.3 with the new one, in runs that overlap widely (3.7 to 6.7 and 4.7 to 6.0); half an hour before it was 4.5 with either.
+  How long a whole note takes depends on how fast 105B writes at that moment, and that changes within minutes. The same typed note was done after 2.9 to 3.4 seconds at 10:27, after 4.3 to 4.6 at 10:58, when the change had just gone live, and after 3.2 seconds at 11:06. Run side by side at 11:01, a bill took 8.0 seconds with either version. A typed note took 4.8 seconds with the old and 5.3 with the new one, in runs that overlap widely (3.7 to 6.7 and 4.7 to 6.0); at 10:47 it was 4.5 with either.
 
   In the table for Chromium, the last two rows are for a card that has been on the screen for a second. Whoever taps sooner waits as long as before. A second visit isn't faster (0.74 and 0.77 s), and a typed note isn't saved sooner: 105B still writes the same words.
 - **Looked At and Left Out:**
