@@ -316,3 +316,46 @@ Every significant product or technical decision is recorded here with rationale,
 - **Looked At and Left Out:** Speaking KalNahi's answer sentence by sentence: an answer is two short sentences that 105B writes in a fraction of a second, and most of the wait is for Bulbul to begin. Two recordings would count as two voices of the day's share and have a seam between them. Moving the date to the end of the instructions, so that Sarvam can reuse more of its work: the date changes once a day, so the beginning is the same all day anyway. `x-session-affinity` for plans: by Sarvam's documentation, 105B ignores it. `response_format: json_schema`: it hasn't been tried with a real key, and ADR-011 had bad luck with `json_object`.
 - **Trade-Offs:** If 105B's first answer can't be used, people see its words change once the second one is there. The voice doesn't begin sooner than before: Bulbul still needs about a second for the first sound (ADR-021). At phone size the plan first grew below the screen, where nobody saw it (looked at on the live site, 28 December 2026). It now comes into view with its first words, once for each note, and after that the page stays where the person puts it.
 - **Reversible?** Yes. Without `Accept: text/event-stream`, every route answers as before.
+
+---
+
+## ADR-027: No Silence While 105B Is Writing, and No Waiting for What Nobody Sees
+- **Status:** Accepted
+- **Decision:** This goes on where ADR-026 stopped, and changes neither the instructions for 105B nor what is saved.
+  - **What 105B writes between the steps and the message is on the screen, too:** the details of the steps and the next action. A phone has less room, so there the details are left out, and the next action makes way for the message. For a paper, the first sentence of the explanation comes below the facts while it is being written.
+  - **One paper, one task:** if the note is only about the paper, KalNahi keeps the first task only (ADR-023). It now stops listening as soon as that one is complete.
+  - **The start page asks for the tasks at once:** a line at the top of the page does it, while the code of the page is still loading (`src/lib/early.ts`). The page takes that one answer and never asks twice, because a request without a cookie starts a visit of its own.
+  - **The pages behind the tasks are loaded before somebody taps:** `prefetch` on the links of a card.
+  - **"Refuse" and "End call" make fewer trips to the database:** what they need is read side by side, and what they change is saved in one batch, with what KalNahi learns from it. So it is saved whole or not at all.
+  - **KalNahi asks Document AI every 0.1 seconds** whether a page is read, from 0.6 seconds on.
+- **Why:** Measured on the live site on 29 December 2026: the words of a plan came every 0.04 seconds, but between the last step and the message nothing moved for 0.5 to 0.75 seconds, and after the facts of a bill for 0.6 to 0.8. 105B was writing all that time, only not for the screen. In 3 of 12 plans for a bill it also went on with a second task, for 1.7 to 2.6 seconds, and KalNahi waited for it and threw it away.
+- **How Much Faster:** Old and new version at the same time on one computer.
+
+  | With real answers from Sarvam, 4 rounds, median | Before | Now |
+  |---|---|---|
+  | Typed note, longest silence between two words | 1.28 s | 0.72 s |
+  | Bill, longest silence between two words | 0.95 s | 0.61 s |
+
+  Without the details of the steps, as on a phone, the numbers are the same: it's the next action that breaks the silence.
+
+  | Simulated (`scripts/timing`, 15 ms for a trip to the database), 3 rounds, median | Before | Now |
+  |---|---|---|
+  | "Refuse", until KalNahi's words are there | 0.19 s | 0.04 s |
+  | "End call", until the summary is there | 0.57 s | 0.44 s |
+  | Bill, everything saved | 6.61 s | 6.41 s |
+
+  | In Chromium, slowed down to a phone on 4G, 4 times, median | Before | Now |
+  |---|---|---|
+  | First visit, the tasks are asked for after | 0.62 s | 0.16 s |
+  | First visit, the tasks are there | 1.30 s | 1.21 s |
+  | From a tap on "Open" to the steps | 0.49 s | 0.24 s |
+  | From a tap on "Practise the call" to the call | 0.36 s | 0.14 s |
+
+  The last two rows are for a card that has been on the screen for a second. Whoever taps sooner waits as long as before. A second visit isn't faster (0.74 and 0.77 s), and a typed note isn't saved sooner: 105B still writes the same words.
+- **Looked At and Left Out:**
+  - Asking 105B for JSON on one line. It writes about a quarter fewer tokens for the same plan, but it made two tasks of one matter in 3 of 6 plans (before: 0 of 6).
+  - Asking for the message before the summary and the next action. 3 of 18 answers were no JSON any more, and then KalNahi has to ask again.
+  - Letting 105B think of an answer while Prism still checks the other side's line. The check takes 0.04 seconds on the live site, and the order is a promise (ADR-026).
+  - Starting the voice with the answer, before the browser asks for it. Two requests don't always reach the same server, and then the voice is paid for twice. Most of the 0.75 seconds is Bulbul's own time.
+- **Trade-Offs:** The tasks on the start page are asked for even if the rest of the page then fails to load. A card on the screen loads the code of two pages, once.
+- **Reversible?** Yes. Each point stands on its own.
