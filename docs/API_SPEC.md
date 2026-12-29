@@ -62,7 +62,7 @@ Accepts `multipart/form-data` OR `application/json`:
 5. `Mayura` (`TranslateAdapter`) produces plain-language summary in adapted language
 6. Updates `memory_cards` + logs implicit `language_switched` / `voice_intake` adaptation signal
 
-As events: `stage` (`listen`, `read`, `plan` or `weigh`, each with `done: false` and then `true`; some overlap), `write` with the keys `heard`, `fact.<label>`, `paper`, `<n>.title`, `<n>.step.<m>` and `<n>.message`, and `done` with `{ result, workspace }`, where `workspace` is what `GET /api/workspace` would answer.
+As events: `stage` (`listen`, `read`, `plan` or `weigh`, each with `done: false` and then `true`; some overlap), `write` with the keys `heard`, `fact.<label>`, `paper`, `<n>.title`, `<n>.step.<m>`, `<n>.detail.<m>`, `<n>.next` and `<n>.message`, and `done` with `{ result, workspace }`, where `workspace` is what `GET /api/workspace` would answer.
 
 Every Sarvam step finishes before the first row is written, and all rows go in one batch, so a note is saved whole or not at all. If 105B's answer can't be used twice in a row, the response is `502` with a message for the person. A file without readable text gives `422`.
 - **Response `201`:** `{ tasks, links, document?, adaptationUpdate? }`
