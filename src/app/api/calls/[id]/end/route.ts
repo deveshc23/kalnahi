@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
-import { getDb, ensureSchema } from "@/db";
+import { ensureSchema, getDb, writeTogether } from "@/db";
 import { callSessions, callTurns, memoryCards, taskSteps, tasks } from "@/db/schema";
-import { recordFeedbackAndAdapt } from "@/db/repositories";
+import { learnFrom, profilesOf } from "@/db/repositories";
 import { buildPracticeNote, otherSideName } from "@/domain/callScripts";
 import { sarvamFor } from "@/services/sarvam";
 import { fixedLine } from "@/services/sarvam/fixedLine";
+import { siteState } from "@/lib/dailyLimit";
 import { AppError, errorResponse } from "@/lib/errors";
 import { requireSession } from "@/lib/requestSession";
 import { nowIso } from "@/lib/utils";
@@ -18,27 +19,24 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
     await ensureSchema();
     const db = getDb();
 
-    const rows = await db
-      .select()
-      .from(callSessions)
-      .where(and(eq(callSessions.id, callId), eq(callSessions.sessionId, sessionId)))
-      .limit(1);
-    const call = rows[0];
-    if (!call) throw new AppError("NOT_FOUND", "Call not found.", 404);
+    const [[found], turns, state] = await Promise.all([
+      db
+        .select({ call: callSessions, task: tasks })
+        .from(callSessions)
+        .leftJoin(tasks, eq(tasks.id, callSessions.taskId))
+        .where(and(eq(callSessions.id, callId), eq(callSessions.sessionId, sessionId)))
+        .limit(1),
+      db.select().from(callTurns).where(eq(callTurns.callSessionId, callId)).orderBy(asc(callTurns.turnIndex)),
+      siteState(),
+    ]);
+    if (!found) throw new AppError("NOT_FOUND", "Call not found.", 404);
+    const { call, task } = found;
 
-    const taskRows = await db.select().from(tasks).where(eq(tasks.id, call.taskId)).limit(1);
-    const task = taskRows[0];
-    const turns = await db
-      .select()
-      .from(callTurns)
-      .where(eq(callTurns.callSessionId, callId))
-      .orderBy(asc(callTurns.turnIndex));
-
-    const sarvam = await sarvamFor("calls", { take: 0 });
+    const sarvam = await sarvamFor("calls", { take: 0, state });
     const language = call.language as SupportedLanguage;
     // With nothing to sum up, 105B makes up a whole conversation.
     const answered = turns.some((t) => t.speaker === "rep");
-    const [practiceNote, summary] = await Promise.all([
+    const [practiceNote, summary, [nextStep], profiles] = await Promise.all([
       fixedLine(sarvam.translate, language, (written) =>
         buildPracticeNote({ language: written, otherSide: otherSideName(task?.vendorName), answered })
       ),
@@ -49,46 +47,31 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
             history: turns.map((t) => ({ speaker: t.speaker, text: t.originalText, stopped: t.firewallStatus !== "SAFE" })),
           })
         : null,
+      // The real call is still to be made: no step is ticked, and nobody owes an answer.
+      db
+        .select({ title: taskSteps.title })
+        .from(taskSteps)
+        .where(and(eq(taskSteps.taskId, call.taskId), eq(taskSteps.isCompleted, 0)))
+        .orderBy(asc(taskSteps.stepOrder))
+        .limit(1),
+      profilesOf(sessionId),
     ]);
     // An AI or the person plays the other side, so a ticket number from this call isn't real.
     const outcomeSummary = summary ? `${practiceNote} ${summary.outcomeSummary}` : practiceNote;
 
     const ts = nowIso();
-    let nextAction = "";
-    await db
-      .update(callSessions)
-      .set({ status: "ended", outcomeSummary, endedAt: ts })
-      .where(eq(callSessions.id, callId));
-
-    if (task) {
-      // The real call is still to be made: no step is ticked, and nobody owes an answer.
-      const [nextStep] = await db
-        .select({ title: taskSteps.title })
-        .from(taskSteps)
-        .where(and(eq(taskSteps.taskId, task.id), eq(taskSteps.isCompleted, 0)))
-        .orderBy(asc(taskSteps.stepOrder))
-        .limit(1);
-      nextAction = nextStep?.title ?? "Nothing left to do here.";
-
-      await db
-        .update(tasks)
-        .set({ status: nextStep ? "in_progress" : "done", updatedAt: ts })
-        .where(eq(tasks.id, task.id));
-      if (answered) {
-        // The spoken recap stays about the real task.
-        await db
-          .update(memoryCards)
-          .set({ lastSummary: outcomeSummary, nextAction, updatedAt: ts })
-          .where(eq(memoryCards.taskId, task.id));
-
-        await recordFeedbackAndAdapt({
-          sessionId,
-          taskId: task.id,
-          category: task.category as TaskCategory,
-          signalType: "call_resolved",
-        });
-      }
-    }
+    const nextAction = !task ? "" : (nextStep?.title ?? "Nothing left to do here.");
+    await writeTogether([
+      db.update(callSessions).set({ status: "ended", outcomeSummary, endedAt: ts }).where(eq(callSessions.id, callId)),
+      ...(task ? [db.update(tasks).set({ status: nextStep ? "in_progress" : "done", updatedAt: ts }).where(eq(tasks.id, task.id))] : []),
+      ...(task && answered
+        ? [
+            // The spoken recap stays about the real task.
+            db.update(memoryCards).set({ lastSummary: outcomeSummary, nextAction, updatedAt: ts }).where(eq(memoryCards.taskId, task.id)),
+            ...learnFrom(profiles, { sessionId, taskId: task.id, category: task.category as TaskCategory, signalType: "call_resolved" }).saves,
+          ]
+        : []),
+    ]);
 
     return NextResponse.json({ ok: true, outcomeSummary, nextAction });
   } catch (err) {

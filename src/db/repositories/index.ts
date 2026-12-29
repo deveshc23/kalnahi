@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { getDb, ensureSchema, writeTogether } from "@/db";
 import {
   adaptationProfiles,
@@ -58,20 +59,27 @@ export function weightsFrom(profiles: Profile[], category: TaskCategory | "globa
   return rowToWeights(profiles.find((p) => p.taskCategory === category) ?? profiles.find((p) => p.taskCategory === "global"));
 }
 
-export async function recordFeedbackAndAdapt(params: {
+interface Feedback {
   sessionId: string;
   taskId?: string | null;
   category?: TaskCategory | "global";
   signalType: FeedbackSignalType;
   language?: SupportedLanguage;
   editedShorter?: boolean;
-}) {
+}
+
+export async function recordFeedbackAndAdapt(params: Feedback) {
   await ensureSchema();
+  const { saves, ...learned } = learnFrom(await profilesOf(params.sessionId), params);
+  await writeTogether(saves);
+  return learned;
+}
+
+/** What KalNahi learns from one thing that a person did. `saves` can go into the same batch as whatever else is saved then. */
+export function learnFrom(profiles: Profile[], params: Feedback) {
   const db = getDb();
   const ts = nowIso();
   const targetCat = params.category ?? "global";
-
-  const profiles = await profilesOf(params.sessionId);
   const current = weightsFrom(profiles, targetCat);
   const { nextWeights, reason, signalValue } = applyFeedbackSignal(current, params.signalType, {
     language: params.language,
@@ -80,13 +88,16 @@ export async function recordFeedbackAndAdapt(params: {
 
   const fbId = newId("fb");
   const learned = { ...nextWeights, updatedAt: ts };
-  await writeTogether([
+  const saves: BatchItem<"sqlite">[] = [
     // Update both the specific category profile and global profile (keep global coherent for new tasks)
     ...[...new Set<string>(["global", targetCat])].map((taskCategory) => {
       const existing = profiles.find((p) => p.taskCategory === taskCategory);
       return existing
         ? db.update(adaptationProfiles).set(learned).where(eq(adaptationProfiles.id, existing.id))
-        : db.insert(adaptationProfiles).values({ id: newId("prof"), sessionId: params.sessionId, taskCategory, ...learned });
+        : db
+            .insert(adaptationProfiles)
+            .values({ id: newId("prof"), sessionId: params.sessionId, taskCategory, ...learned })
+            .onConflictDoUpdate({ target: [adaptationProfiles.sessionId, adaptationProfiles.taskCategory], set: learned });
     }),
     ...(params.language ? [db.update(sessions).set({ preferredLanguage: params.language, lastActiveAt: ts }).where(eq(sessions.id, params.sessionId))] : []),
     db.insert(feedbackEvents).values({
@@ -100,9 +111,10 @@ export async function recordFeedbackAndAdapt(params: {
       reason,
       createdAt: ts,
     }),
-  ]);
+  ];
 
   return {
+    saves,
     feedbackId: fbId,
     before: current,
     after: nextWeights,
