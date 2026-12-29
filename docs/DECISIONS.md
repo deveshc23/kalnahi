@@ -336,7 +336,7 @@ Every significant product or technical decision is recorded here with rationale,
   | Typed note, longest silence between two words | 1.28 s | 0.72 s |
   | Bill, longest silence between two words | 0.95 s | 0.61 s |
 
-  Without the details of the steps, as on a phone, the numbers are the same: it's the next action that breaks the silence.
+  These are the silences in what the server sends. **A phone shows less of it**, because part of the plan is written below the screen. Looked at with 390 × 664 pixels, 3 rounds, median: for a typed note the longest stop on the screen went from 1.8 to 1.1 seconds. For a bill it is still about 2 seconds (2.1 before, 2.3 now), because the progress and the explanation of the paper fill the screen, and the steps and the message come below them. The progress lines keep blinking all that time.
 
   | Simulated (`scripts/timing`, 15 ms for a trip to the database), 3 rounds, median | Before | Now |
   |---|---|---|
@@ -351,7 +351,18 @@ Every significant product or technical decision is recorded here with rationale,
   | From a tap on "Open" to the steps | 0.49 s | 0.24 s |
   | From a tap on "Practise the call" to the call | 0.36 s | 0.14 s |
 
-  The last two rows are for a card that has been on the screen for a second. Whoever taps sooner waits as long as before. A second visit isn't faster (0.74 and 0.77 s), and a typed note isn't saved sooner: 105B still writes the same words.
+  | On the live site, 2 rounds before the change and 2 after it, all on 29 December 2026 | Before | Now |
+  |---|---|---|
+  | Typed note, longest silence in what the server sends | 0.62 to 0.75 s | 0.41 to 0.54 s |
+  | Bill, longest silence in what the server sends | 0.59 to 0.80 s | 0.52 to 0.55 s |
+  | "Refuse", until KalNahi's words are there | 0.22 to 0.28 s | 0.15 to 0.21 s |
+  | "End call", until the summary is there | 0.61 to 1.27 s | 0.77 to 1.00 s |
+  | From a tap on "Open" to the steps | 0.57 to 0.76 s | 0.45 to 0.52 s |
+  | From a tap on "Practise the call" to the call | 0.29 to 0.46 s | 0.06 to 0.07 s |
+
+  How long a whole note takes depends on how fast 105B writes at that moment, and that changes within minutes. The same typed note was done after 2.9 to 3.4 seconds in the morning, after 4.3 to 4.6 right after the change went live, and after 3.2 seconds eight minutes later. Run side by side in the slow minutes, a bill took 8.0 seconds with either version. A typed note took 4.8 seconds with the old and 5.3 with the new one, in runs that overlap widely (3.7 to 6.7 and 4.7 to 6.0); half an hour before it was 4.5 with either.
+
+  In the table for Chromium, the last two rows are for a card that has been on the screen for a second. Whoever taps sooner waits as long as before. A second visit isn't faster (0.74 and 0.77 s), and a typed note isn't saved sooner: 105B still writes the same words.
 - **Looked At and Left Out:**
   - Asking 105B for JSON on one line. It writes about a quarter fewer tokens for the same plan, but it made two tasks of one matter in 3 of 6 plans (before: 0 of 6).
   - Asking for the message before the summary and the next action. 3 of 18 answers were no JSON any more, and then KalNahi has to ask again.
