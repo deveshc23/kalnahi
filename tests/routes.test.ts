@@ -4,6 +4,7 @@ import path from "node:path";
 import { and, asc, eq, getTableName, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as endCall } from "@/app/api/calls/[id]/end/route";
+import { POST as decide } from "@/app/api/calls/[id]/firewall/[eventId]/resolve/route";
 import { POST as takeTurn } from "@/app/api/calls/[id]/turn/route";
 import { POST as startCall } from "@/app/api/calls/route";
 import { POST as intake } from "@/app/api/intake/route";
@@ -69,6 +70,56 @@ async function visit() {
 const params = <T,>(value: T) => ({ params: Promise.resolve(value) });
 const stepsOf = (taskId: string) => getDb().select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.stepOrder));
 const memoryOf = async (taskId: string) => (await getDb().select().from(memoryCards).where(eq(memoryCards.taskId, taskId)))[0]!;
+
+describe("What the person decides when a call is stopped", () => {
+  /** Swiggy asks for the OTP, and KalNahi waits for the person. */
+  async function stopped() {
+    const { sessionId, task } = await visit();
+    const { callId } = (await (await startCall(json("POST", { taskId: task.id, language: "en" }))).json()) as { callId: string };
+    const turn = (await (await takeTurn(json("POST", { repText: "Please read out the OTP." }), params({ id: callId }))).json()) as { status: string; firewall: { eventId: string } };
+    expect(turn.status).toBe("BLOCKED");
+    const { eventId } = turn.firewall;
+    const linesOf = () => getDb().select().from(callTurns).where(eq(callTurns.callSessionId, callId)).orderBy(asc(callTurns.turnIndex));
+    const decision = async () => (await getDb().select().from(firewallEvents).where(eq(firewallEvents.id, eventId)))[0]!.userDecision;
+    const learned = () => getDb().select().from(feedbackEvents).where(and(eq(feedbackEvents.sessionId, sessionId), inArray(feedbackEvents.signalType, ["safety_override", "safety_confirmed"])));
+    return { task, callId, eventId, linesOf, decision, learned };
+  }
+
+  it.each([
+    ["BLOCK_AND_DEFLECT", "agent", "safety_confirmed"],
+    ["TAKE_OVER", "system", "safety_confirmed"],
+    ["APPROVE_ONCE", null, "safety_override"],
+  ] as const)("%s is saved with all that follows from it, and the call goes on", async (choice, speaker, signal) => {
+    const { task, callId, eventId, linesOf, decision, learned } = await stopped();
+    const res = await decide(json("POST", { decision: choice }), params({ id: callId, eventId }));
+    expect(res.status).toBe(200);
+    const answer = (await res.json()) as { decision: string; agentTurn: { id: string } | null; voice: object | null; adaptation: { reason: string; uiPolicy: object } };
+    expect(answer).toMatchObject({ decision: choice, adaptation: { reason: expect.stringMatching(/\S/) as string, uiPolicy: expect.any(Object) as object } });
+    expect(Boolean(answer.voice)).toBe(choice === "BLOCK_AND_DEFLECT");
+    // What is only for the database doesn't go to the browser.
+    expect(answer.adaptation).not.toHaveProperty("saves");
+
+    expect(await decision()).toBe(choice);
+    expect((await learned()).map((f) => f.signalType)).toEqual([signal]);
+    expect((await getDb().select().from(tasks).where(eq(tasks.id, task.id)))[0]!.status).toBe("in_progress");
+    const lines = await linesOf();
+    expect(lines.map((t) => t.speaker)).toEqual(["agent", "rep", ...(speaker ? [speaker] : [])]);
+    expect(lines[2]?.id).toBe(answer.agentTurn?.id);
+
+    expect((await takeTurn(json("POST", { repText: "Fine, I have made ticket SW-44712 for you." }), params({ id: callId }))).status).toBe(200);
+    expect(await linesOf()).toHaveLength(lines.length + 2);
+    expect((await endCall(json("POST"), params({ id: callId }))).status).toBe(200);
+  });
+
+  it("isn't for anybody else to decide", async () => {
+    const { callId, eventId, linesOf, decision } = await stopped();
+    await visit();
+    expect((await decide(json("POST", { decision: "APPROVE_ONCE" }), params({ id: callId, eventId }))).status).toBe(404);
+    expect((await endCall(json("POST"), params({ id: callId }))).status).toBe(404);
+    expect(await decision()).toBeNull();
+    expect(await linesOf()).toHaveLength(2);
+  });
+});
 
 describe("Saving a practice call", () => {
   /** The whole call: KalNahi's greeting, one line from the AI that plays Swiggy, and the end. */
