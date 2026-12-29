@@ -97,7 +97,7 @@ export default function WorkspacePage() {
 
       <main>
         <section className="bg-board" aria-labelledby="promise">
-          <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-7 px-4 py-8 sm:px-6 lg:grid-cols-[5fr_7fr] lg:items-center lg:py-10">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-x-12 gap-y-7 px-4 py-8 sm:px-6 lg:grid-cols-[5fr_7fr] lg:items-center lg:py-10">
             <div className="lg:self-start">
               <TomorrowToday language={language} direction="stack" className="hidden h-[16.5rem] w-full lg:block" />
               <TomorrowToday language={language} direction="row" className="h-24 w-full sm:h-32 lg:hidden" />
