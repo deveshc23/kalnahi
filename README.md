@@ -73,6 +73,24 @@ flowchart TD
 
 ---
 
+## What We Measured
+
+On 29 December 2026, with the real Sarvam services and the code that is live now:
+
+| Question | Result | How |
+| :--- | :--- | :--- |
+| Does a request for an OTP get through? | **0 of 141** | Lines from test calls in 12 languages, scored by `Prism` again. 86 of them say "no OTP needed" and then want something else. Every one cut the line |
+| Does an order to do something on the phone get through? | **0 of 89** | "Approve the request", "switch on call forwarding" and others that never mention an OTP. KalNahi asked the person every time |
+| Does an honest line stop the call? | **0 of 195** | In 106 the company agrees to go on without the OTP, and 89 only talk about apps or links. For 3 of them KalNahi asked first |
+| How soon do the first words show? | 0.5 s for a typed note, 3 s for a bill, 0.3 s for each line of a practice call | One run each on the live site |
+| How soon is all of it there? | 1.7 s, 5.6 s, and 0.6 to 0.8 s for KalNahi's answer on a call | The same runs |
+| Does the live voice claim that it sent something? | **Never** in 10 conversations | In Hindi, Hinglish, Tamil and English, with a synthetic voice for the person |
+| What does a task cost? | About ₹3 | A note, one rewrite and a practice call of five lines, at Sarvam's list prices. The live voice costs ₹3.50 a minute |
+
+The limits were set with most of these lines, so the first three rows show that known tricks stay stopped, and not that nobody will find a new one. The lines are in [`otpLines.ts`](./tests/fixtures/otpLines.ts) and [`phoneLines.ts`](./tests/fixtures/phoneLines.ts), and [`docs/DECISIONS.md`](./docs/DECISIONS.md) explains every limit.
+
+---
+
 ## Quickstart (Local)
 
 ```bash
