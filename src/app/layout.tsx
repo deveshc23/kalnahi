@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ASK_EARLY } from "@/lib/early";
 import "./globals.css";
 
 const TITLE = "KalNahi: not tomorrow, today";
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-IN">
       <head>
+        <script type="module" async dangerouslySetInnerHTML={{ __html: ASK_EARLY }} />
         <link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body>{children}</body>

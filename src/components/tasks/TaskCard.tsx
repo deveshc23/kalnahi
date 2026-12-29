@@ -32,7 +32,7 @@ export function TaskCard({ task, steps, memory, vendorNote, density, onSilent }:
       <ProgressLine done={steps.done} total={steps.total} />
       <div className={cn("flex flex-1 flex-col border-l-8 border-ink pl-5 pr-6 pt-5", compact ? "pb-6" : "pb-8")}>
         <h3 className="text-xl">
-          <Link href={`/tasks/${task.id}`} className="hover:underline hover:decoration-2 hover:underline-offset-4">
+          <Link href={`/tasks/${task.id}`} prefetch className="hover:underline hover:decoration-2 hover:underline-offset-4">
             {task.title}
           </Link>
         </h3>
@@ -72,11 +72,11 @@ export function TaskCard({ task, steps, memory, vendorNote, density, onSilent }:
         {vendorNote && !compact && <p className="mt-3 text-ink-2">{vendorNote}</p>}
 
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-          <Link href={`/tasks/${task.id}/call`} className={button(callFirst ? "primary" : "quiet", "md", callFirst ? "" : "order-2")}>
+          <Link href={`/tasks/${task.id}/call`} prefetch className={button(callFirst ? "primary" : "quiet", "md", callFirst ? "" : "order-2")}>
             <PhoneCall className="size-5" aria-hidden="true" />
             Practise the call
           </Link>
-          <Link href={`/tasks/${task.id}`} className={button(callFirst ? "quiet" : "primary")}>
+          <Link href={`/tasks/${task.id}`} prefetch className={button(callFirst ? "quiet" : "primary")}>
             Open
           </Link>
           {memory && (

@@ -1,5 +1,6 @@
 "use client";
 
+import { askedEarly } from "./early";
 import type { ProblemEvent } from "./eventStream";
 import { readEvents } from "./events";
 
@@ -16,9 +17,10 @@ const DIDNT_WORK = "That didn't work. Try again.";
 
 /** Calls a KalNahi route and lets `read` take its answer, or throws the route's own explanation. */
 async function call<T>(url: string, init: RequestInit | undefined, read: (res: Response) => Promise<T | null>): Promise<T> {
+  const ask = () => fetch(url, { cache: "no-store", ...init });
   let res: Response;
   try {
-    res = await fetch(url, { cache: "no-store", ...init });
+    res = await (askedEarly(url, init)?.catch(ask) ?? ask());
   } catch {
     throw new RequestError("KalNahi can't reach the server. Check your connection and try again.", 0);
   }
